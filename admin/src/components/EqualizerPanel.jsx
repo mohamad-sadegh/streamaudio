@@ -8,12 +8,24 @@ import {
   saveEqGains,
 } from "../eqGraph.js";
 
+const DB_SPAN = EQ_MAX_DB - EQ_MIN_DB;
+
+function formatDb(db) {
+  if (db === 0) return "0";
+  const sign = db > 0 ? "+" : "";
+  return `${sign}${Number(db).toFixed(db % 1 === 0 ? 0 : 1)}`;
+}
+
+/** Fraction from bottom of the fader track (0 = −12 dB, 1 = +12 dB). */
+function gainToUnit(db) {
+  return (Number(db) - EQ_MIN_DB) / DB_SPAN;
+}
+
 /** Multi-band EQ controls; applies to the live graph via `eqRef`. */
 export default function EqualizerPanel({ eqRef, enabled = false, graphKey = 0 }) {
   const [gains, setGains] = useState(() => loadEqGains());
   const [bypass, setBypass] = useState(false);
 
-  // Re-apply stored settings when a new filter chain is created.
   useEffect(() => {
     const eq = eqRef?.current;
     if (!eq || !enabled) return;
@@ -49,48 +61,106 @@ export default function EqualizerPanel({ eqRef, enabled = false, graphKey = 0 })
   }
 
   return (
-    <div className={`eq-panel${!enabled ? " disabled" : ""}${bypass ? " bypassed" : ""}`}>
+    <div
+      className={`eq-panel${!enabled ? " is-disabled" : ""}${bypass ? " is-bypassed" : ""}`}
+    >
       <div className="eq-panel-head">
-        <span className="eq-panel-title">اکولایزر</span>
+        <div className="eq-panel-brand">
+          <span className={`eq-led${enabled && !bypass ? " on" : ""}`} aria-hidden />
+          <span className="eq-panel-title">GRAPHIC EQ</span>
+          <span className="eq-panel-sub">10-BAND · ±12 dB</span>
+        </div>
         <div className="eq-panel-actions">
           <button
             type="button"
-            className={`ghost compact${bypass ? " active" : ""}`}
+            className={`eq-btn${bypass ? " is-on" : ""}`}
             onClick={onBypassToggle}
             disabled={!enabled}
             title="عبور بدون فیلتر"
           >
-            بای‌پس
+            BYPASS
           </button>
           <button
             type="button"
-            className="ghost compact"
+            className="eq-btn"
             onClick={onReset}
             disabled={!enabled}
           >
-            ریست
+            FLAT
           </button>
         </div>
       </div>
-      <div className="eq-bands" role="group" aria-label="اکولایزر ۱۰ باند">
-        {EQ_BANDS.map((band, i) => (
-          <label key={band.hz} className="eq-band">
-            <input
-              type="range"
-              min={EQ_MIN_DB}
-              max={EQ_MAX_DB}
-              step="0.5"
-              value={gains[i]}
-              disabled={!enabled || bypass}
-              onChange={(e) => onBandChange(i, e.target.value)}
-              aria-label={`${band.label} Hz`}
-            />
-            <span className="eq-band-label">{band.label}</span>
-            <span className="eq-band-value mono">
-              {gains[i] > 0 ? `+${gains[i]}` : gains[i]}
-            </span>
-          </label>
-        ))}
+
+      <div className="eq-deck">
+        <div className="eq-scale" aria-hidden>
+          <span>+12</span>
+          <span>+6</span>
+          <span className="eq-scale-zero">0</span>
+          <span>−6</span>
+          <span>−12</span>
+        </div>
+
+        <div className="eq-bands" role="group" aria-label="اکولایزر ۱۰ باند">
+          {EQ_BANDS.map((band, i) => {
+            const db = gains[i];
+            const unit = gainToUnit(db);
+            const center = 0.5;
+            const fillTop = db >= 0 ? 1 - unit : center;
+            const fillHeight = Math.abs(unit - center);
+
+            return (
+              <div key={band.hz} className="eq-band">
+                <span className="eq-band-db mono">{formatDb(db)}</span>
+                <div className="eq-fader">
+                  <div className="eq-fader-slot">
+                    <span className="eq-tick" style={{ top: "0%" }} />
+                    <span className="eq-tick" style={{ top: "25%" }} />
+                    <span className="eq-tick eq-tick-zero" style={{ top: "50%" }} />
+                    <span className="eq-tick" style={{ top: "75%" }} />
+                    <span className="eq-tick" style={{ top: "100%" }} />
+                    <div
+                      className={`eq-fader-fill${db >= 0 ? " boost" : " cut"}`}
+                      style={{
+                        top: `${fillTop * 100}%`,
+                        height: `${fillHeight * 100}%`,
+                      }}
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    className="eq-fader-input"
+                    min={EQ_MIN_DB}
+                    max={EQ_MAX_DB}
+                    step="0.5"
+                    value={db}
+                    disabled={!enabled || bypass}
+                    onChange={(e) => onBandChange(i, e.target.value)}
+                    aria-label={`${band.label} Hz`}
+                  />
+                  <div
+                    className="eq-fader-cap"
+                    style={{ top: `${(1 - unit) * 100}%` }}
+                    aria-hidden
+                  />
+                </div>
+                <span className="eq-band-freq">{band.label}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="eq-scale eq-scale-end" aria-hidden>
+          <span>+12</span>
+          <span>+6</span>
+          <span className="eq-scale-zero">0</span>
+          <span>−6</span>
+          <span>−12</span>
+        </div>
+      </div>
+
+      <div className="eq-footer">
+        <span>Hz</span>
+        <span>peaking · Q 1.4</span>
       </div>
     </div>
   );
