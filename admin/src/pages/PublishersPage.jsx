@@ -7,6 +7,7 @@ const MODE_LABELS = {
   idle: "آماده",
   streaming: "استریم",
   recording: "ضبط",
+  both: "استریم+ضبط",
 };
 
 function modeLabel(mode) {

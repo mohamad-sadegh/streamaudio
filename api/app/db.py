@@ -109,6 +109,26 @@ async def migrate() -> None:
               ADD COLUMN IF NOT EXISTS available_inputs JSONB NOT NULL DEFAULT '[]'::jsonb;
             ALTER TABLE publishers
               ADD COLUMN IF NOT EXISTS noise_reduction BOOLEAN NOT NULL DEFAULT TRUE;
+            ALTER TABLE publishers
+              ADD COLUMN IF NOT EXISTS recording_schedule JSONB NOT NULL DEFAULT '{}'::jsonb;
+            ALTER TABLE publishers
+              ADD COLUMN IF NOT EXISTS upload_schedule JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+            CREATE TABLE IF NOT EXISTS recording_files (
+              id UUID PRIMARY KEY,
+              publisher_id UUID NOT NULL REFERENCES publishers(id) ON DELETE CASCADE,
+              filename TEXT NOT NULL,
+              rel_path TEXT NOT NULL,
+              size_bytes BIGINT NOT NULL DEFAULT 0,
+              sha256 TEXT,
+              started_at TIMESTAMPTZ,
+              ended_at TIMESTAMPTZ,
+              uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              UNIQUE (publisher_id, filename)
+            );
+
+            CREATE INDEX IF NOT EXISTS recording_files_publisher_idx
+              ON recording_files (publisher_id, uploaded_at DESC);
             """
         )
     logger.info("Migrations applied")

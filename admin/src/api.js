@@ -89,6 +89,21 @@ export const Publishers = {
       method: "POST",
       body: slot == null ? {} : { slot },
     }),
+  setRecordingSchedule: (id, body) =>
+    api(`/api/publishers/${id}/recording-schedule`, {
+      method: "PUT",
+      body,
+    }),
+  setUploadSchedule: (id, body) =>
+    api(`/api/publishers/${id}/upload-schedule`, {
+      method: "PUT",
+      body,
+    }),
+  listFiles: (id) => api(`/api/publishers/${id}/files`),
+  downloadFileUrl: (id, fileId) =>
+    `/api/publishers/${id}/files/${fileId}/download`,
+  deleteFile: (id, fileId) =>
+    api(`/api/publishers/${id}/files/${fileId}`, { method: "DELETE" }),
 };
 
 export const Users = {

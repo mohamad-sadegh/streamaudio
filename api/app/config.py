@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     admin_bootstrap_password: str = ""
     admin_login_ip_allowlist: str = ""
     mediamtx_api_url: str = "http://mediamtx:9997"
+    recordings_dir: str = "/data/recordings"
     listen_token_ttl_seconds: int = 3600
     session_ttl_seconds: int = 60 * 60 * 12
     cookie_name: str = "sa_session"

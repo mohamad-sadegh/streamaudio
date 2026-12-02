@@ -1,23 +1,30 @@
-"""Phone device WebSocket control channel."""
+"""Phone device WebSocket control channel + file sync HTTP APIs."""
 
 from __future__ import annotations
 
 import json
 import logging
+import tempfile
+import uuid
+import zipfile
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, File, Header, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 
 from app import db
 from app.control_hub import hub
-from app.control_modes import normalize_mode
+from app.control_modes import merge_mode, mode_to_flags, normalize_mode
 from app.device_state import device_state
 from app.password import verify_password
 from app.publisher_inputs import (
+    desired_inputs_wire,
     parse_selected_inputs,
     rollup_mode,
     selected_inputs_json,
 )
+from app.recordings_store import extract_zip_m4a
+from app.schedules import parse_recording_schedule, parse_upload_schedule
 
 router = APIRouter(tags=["device"])
 logger = logging.getLogger(__name__)
@@ -27,8 +34,18 @@ PUBLISHER_SELECT = """
            desired_mode, actual_mode, device_connected,
            device_last_seen_at, device_last_error, selected_inputs,
            available_inputs, noise_reduction,
+           recording_schedule, upload_schedule,
            created_at, updated_at
     FROM publishers
+"""
+
+PUBLISHER_RETURNING = """
+    id, username, label, stream_path, enabled,
+    desired_mode, actual_mode, device_connected,
+    device_last_seen_at, device_last_error, selected_inputs,
+    available_inputs, noise_reduction,
+    recording_schedule, upload_schedule,
+    created_at, updated_at
 """
 
 
@@ -46,6 +63,24 @@ def _parse_bearer(header: str | None) -> tuple[str, str] | None:
     if not user or not secret:
         return None
     return user, secret
+
+
+async def authenticate_publisher_http(
+    authorization: str | None,
+) -> dict[str, Any]:
+    creds = _parse_bearer(authorization)
+    if creds is None:
+        raise HTTPException(status_code=401, detail="احراز هویت لازم است")
+    username, secret = creds
+    pub = await db.fetch_one(
+        PUBLISHER_SELECT + " WHERE username = %s",
+        (username,),
+    )
+    if not pub or not pub["enabled"]:
+        raise HTTPException(status_code=403, detail="دسترسی رد شد")
+    if not verify_password(pub["secret_hash"], secret):
+        raise HTTPException(status_code=403, detail="دسترسی رد شد")
+    return pub
 
 
 async def _authenticate_publisher(ws: WebSocket) -> dict[str, Any] | None:
@@ -73,14 +108,30 @@ async def _authenticate_publisher(ws: WebSocket) -> dict[str, Any] | None:
     return pub
 
 
+def _schedules_payload(row: dict[str, Any] | None) -> dict[str, Any]:
+    return {
+        "recordingSchedule": parse_recording_schedule(
+            row.get("recording_schedule") if row else None
+        ),
+        "uploadSchedule": parse_upload_schedule(
+            row.get("upload_schedule") if row else None
+        ),
+    }
+
+
 async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
     row = await db.fetch_one(
-        "SELECT desired_mode, selected_inputs, noise_reduction FROM publishers WHERE id = %s",
+        """
+        SELECT desired_mode, selected_inputs, noise_reduction,
+               recording_schedule, upload_schedule
+        FROM publishers WHERE id = %s
+        """,
         (publisher_id,),
     )
     mode = normalize_mode(row["desired_mode"] if row else None) or "idle"
     selected = parse_selected_inputs(row.get("selected_inputs") if row else None)
     noise_reduction = bool(row.get("noise_reduction", True)) if row else True
+    schedules = _schedules_payload(row)
     await ws.send_text(
         json.dumps(
             {
@@ -95,15 +146,7 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
         json.dumps(
             {
                 "type": "desired_inputs",
-                "inputs": [
-                    {
-                        "slot": i["slot"],
-                        "deviceId": i["deviceId"],
-                        "desiredMode": i["desiredMode"],
-                        "label": i.get("label") or "",
-                    }
-                    for i in selected
-                ],
+                "inputs": desired_inputs_wire(selected),
             },
             ensure_ascii=False,
         )
@@ -111,6 +154,15 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
     await ws.send_text(
         json.dumps(
             {"type": "noise_reduction", "enabled": noise_reduction},
+            ensure_ascii=False,
+        )
+    )
+    await ws.send_text(
+        json.dumps(
+            {
+                "type": "schedules",
+                **schedules,
+            },
             ensure_ascii=False,
         )
     )
@@ -316,6 +368,121 @@ async def _handle_device_message(
     )
 
 
+@router.get("/api/device/files/manifest")
+async def device_files_manifest(
+    authorization: str | None = Header(default=None),
+    sync_from: str | None = Query(default=None, alias="from"),
+):
+    pub = await authenticate_publisher_http(authorization)
+    publisher_id = str(pub["id"])
+    upload = parse_upload_schedule(pub.get("upload_schedule"))
+    from_date = sync_from or upload.get("syncFromDate")
+    rows = await db.fetch_all(
+        """
+        SELECT filename, size_bytes, sha256, uploaded_at
+        FROM recording_files
+        WHERE publisher_id = %s
+          AND (%s::date IS NULL OR COALESCE(started_at::date, uploaded_at::date) >= %s::date)
+        ORDER BY filename
+        """,
+        (publisher_id, from_date, from_date),
+    )
+    return {
+        "files": [
+            {
+                "filename": r["filename"],
+                "sizeBytes": int(r["size_bytes"] or 0),
+                "sha256": r.get("sha256"),
+                "uploadedAt": r.get("uploaded_at"),
+            }
+            for r in rows
+        ],
+        "from": from_date,
+    }
+
+
+@router.post("/api/device/files/upload")
+async def device_files_upload(
+    authorization: str | None = Header(default=None),
+    file: UploadFile = File(...),
+):
+    pub = await authenticate_publisher_http(authorization)
+    publisher_id = str(pub["id"])
+    suffix = Path(file.filename or "upload.zip").suffix.lower() or ".zip"
+    if suffix not in {".zip"}:
+        raise HTTPException(status_code=400, detail="فقط فایل ZIP پذیرفته می‌شود")
+
+    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            tmp.write(chunk)
+
+    stored_meta: list[dict[str, Any]] = []
+    try:
+        try:
+            stored_meta = extract_zip_m4a(publisher_id, tmp_path)
+        except zipfile.BadZipFile as err:
+            raise HTTPException(status_code=400, detail="ZIP نامعتبر است") from err
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail=str(err)) from err
+
+        saved: list[dict[str, Any]] = []
+        for item in stored_meta:
+            file_id = str(uuid.uuid4())
+            row = await db.fetch_one(
+                """
+                INSERT INTO recording_files (
+                  id, publisher_id, filename, rel_path, size_bytes, sha256,
+                  started_at, ended_at, uploaded_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                ON CONFLICT (publisher_id, filename) DO UPDATE
+                  SET rel_path = EXCLUDED.rel_path,
+                      size_bytes = EXCLUDED.size_bytes,
+                      sha256 = EXCLUDED.sha256,
+                      started_at = EXCLUDED.started_at,
+                      ended_at = EXCLUDED.ended_at,
+                      uploaded_at = NOW()
+                RETURNING id, filename, size_bytes, uploaded_at, started_at, ended_at
+                """,
+                (
+                    file_id,
+                    publisher_id,
+                    item["filename"],
+                    item["rel_path"],
+                    item["size_bytes"],
+                    item["sha256"],
+                    item["started_at"],
+                    item["ended_at"],
+                ),
+            )
+            if row:
+                saved.append(
+                    {
+                        "id": str(row["id"]),
+                        "filename": row["filename"],
+                        "sizeBytes": int(row["size_bytes"] or 0),
+                        "uploadedAt": row.get("uploaded_at"),
+                        "startedAt": row.get("started_at"),
+                        "endedAt": row.get("ended_at"),
+                    }
+                )
+        return {"ok": True, "files": saved, "count": len(saved)}
+    finally:
+        tmp_path.unlink(missing_ok=True)
+        await db.execute(
+            """
+            UPDATE publishers
+            SET device_last_seen_at = NOW(), device_connected = TRUE
+            WHERE id = %s
+            """,
+            (publisher_id,),
+        )
+
+
 async def set_desired_mode(
     publisher_id: str, mode: str, *, push: bool = True
 ) -> dict[str, Any] | None:
@@ -334,31 +501,34 @@ async def set_desired_mode(
     selected = parse_selected_inputs(row.get("selected_inputs"))
     if selected:
         for item in selected:
-            item["desiredMode"] = cleaned
-    else:
-        # No inputs selected: still store rollup for list UI
-        pass
+            if cleaned == "idle":
+                item["desiredMode"] = "idle"
+                item["streamDesired"] = False
+                item["recordDesired"] = False
+            else:
+                merged = merge_mode(item.get("desiredMode"), cleaned)
+                item["desiredMode"] = merged
+                stream, record = mode_to_flags(merged)
+                item["streamDesired"] = stream
+                item["recordDesired"] = record
 
+    rolled = cleaned if not selected else rollup_mode(selected)
     updated = await db.fetch_one(
-        """
+        f"""
         UPDATE publishers
         SET desired_mode = %s,
             selected_inputs = %s::jsonb,
             updated_at = NOW()
         WHERE id = %s
-        RETURNING id, username, label, stream_path, enabled,
-                  desired_mode, actual_mode, device_connected,
-                  device_last_seen_at, device_last_error, selected_inputs,
-                  available_inputs,
-                  created_at, updated_at
+        RETURNING {PUBLISHER_RETURNING}
         """,
-        (cleaned, selected_inputs_json(selected), publisher_id),
+        (rolled, selected_inputs_json(selected), publisher_id),
     )
     if not updated:
         return None
     if push:
         await hub.push_desired_inputs(publisher_id, selected)
-        await hub.push_desired(publisher_id, cleaned)
+        await hub.push_desired(publisher_id, rolled)
     return updated
 
 
@@ -370,17 +540,13 @@ async def set_selected_inputs(
 ) -> dict[str, Any] | None:
     rolled = rollup_mode(selected)
     updated = await db.fetch_one(
-        """
+        f"""
         UPDATE publishers
         SET selected_inputs = %s::jsonb,
             desired_mode = %s,
             updated_at = NOW()
         WHERE id = %s
-        RETURNING id, username, label, stream_path, enabled,
-                  desired_mode, actual_mode, device_connected,
-                  device_last_seen_at, device_last_error, selected_inputs,
-                  available_inputs,
-                  created_at, updated_at
+        RETURNING {PUBLISHER_RETURNING}
         """,
         (selected_inputs_json(selected), rolled, publisher_id),
     )
@@ -409,7 +575,28 @@ async def set_slot_desired_mode(
     found = False
     for item in selected:
         if item["slot"] == slot:
-            item["desiredMode"] = cleaned
+            if cleaned == "idle":
+                # Stop only streaming from panel; keep scheduled record independent.
+                # Explicit idle clears both panel desires.
+                item["desiredMode"] = "idle"
+                item["streamDesired"] = False
+                item["recordDesired"] = False
+            elif cleaned == "streaming":
+                item["streamDesired"] = True
+                item["desiredMode"] = merge_mode(item.get("desiredMode"), "streaming")
+                stream, record = mode_to_flags(item["desiredMode"])
+                item["streamDesired"] = stream
+                item["recordDesired"] = record
+            elif cleaned == "recording":
+                item["desiredMode"] = merge_mode(item.get("desiredMode"), "recording")
+                stream, record = mode_to_flags(item["desiredMode"])
+                item["streamDesired"] = stream
+                item["recordDesired"] = record
+            else:
+                item["desiredMode"] = cleaned
+                stream, record = mode_to_flags(cleaned)
+                item["streamDesired"] = stream
+                item["recordDesired"] = record
             found = True
             break
     if not found:

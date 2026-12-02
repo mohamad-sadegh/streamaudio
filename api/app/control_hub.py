@@ -76,5 +76,20 @@ class ControlHub:
             {"type": "noise_reduction", "enabled": bool(enabled)},
         )
 
+    async def push_schedules(
+        self,
+        publisher_id: str,
+        recording_schedule: dict[str, Any],
+        upload_schedule: dict[str, Any],
+    ) -> bool:
+        return await self.send_json(
+            publisher_id,
+            {
+                "type": "schedules",
+                "recordingSchedule": recording_schedule,
+                "uploadSchedule": upload_schedule,
+            },
+        )
+
 
 hub = ControlHub()

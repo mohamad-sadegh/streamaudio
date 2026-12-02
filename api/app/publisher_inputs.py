@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.control_modes import normalize_mode
+from app.control_modes import flags_to_mode, mode_to_flags, normalize_mode
 
 MAX_INPUTS = 8
 
@@ -67,7 +67,13 @@ def parse_selected_inputs(raw: Any) -> list[dict[str, Any]]:
             continue
         if slot < 0 or slot >= MAX_INPUTS or slot in used_slots:
             continue
-        mode = normalize_mode(str(item.get("desiredMode") or "idle")) or "idle"
+        if "streamDesired" in item or "recordDesired" in item:
+            stream = bool(item.get("streamDesired", False))
+            record = bool(item.get("recordDesired", False))
+            mode = flags_to_mode(stream, record)
+        else:
+            mode = normalize_mode(str(item.get("desiredMode") or "idle")) or "idle"
+            stream, record = mode_to_flags(mode)
         label = str(item.get("label") or "").strip()[:120]
         used_slots.add(slot)
         out.append(
@@ -76,6 +82,8 @@ def parse_selected_inputs(raw: Any) -> list[dict[str, Any]]:
                 "deviceId": device_id,
                 "label": label,
                 "desiredMode": mode,
+                "streamDesired": stream,
+                "recordDesired": record,
                 "gain": clamp_gain(item.get("gain")),
                 "volume": clamp_volume(item.get("volume")),
             }
@@ -121,7 +129,13 @@ def validate_selected_inputs(items: list[Any]) -> list[dict[str, Any]]:
             raise ValueError("duplicate slot")
         used_slots.add(slot)
 
-        mode = normalize_mode(str(item.get("desiredMode") or "idle")) or "idle"
+        if "streamDesired" in item or "recordDesired" in item:
+            stream = bool(item.get("streamDesired", False))
+            record = bool(item.get("recordDesired", False))
+            mode = flags_to_mode(stream, record)
+        else:
+            mode = normalize_mode(str(item.get("desiredMode") or "idle")) or "idle"
+            stream, record = mode_to_flags(mode)
         label = str(item.get("label") or "").strip()[:120]
         out.append(
             {
@@ -129,6 +143,8 @@ def validate_selected_inputs(items: list[Any]) -> list[dict[str, Any]]:
                 "deviceId": device_id,
                 "label": label,
                 "desiredMode": mode,
+                "streamDesired": stream,
+                "recordDesired": record,
                 "gain": clamp_gain(item.get("gain")),
                 "volume": clamp_volume(item.get("volume")),
             }
@@ -140,11 +156,9 @@ def validate_selected_inputs(items: list[Any]) -> list[dict[str, Any]]:
 
 def rollup_mode(inputs: list[dict[str, Any]], key: str = "desiredMode") -> str:
     modes = [normalize_mode(str(i.get(key) or "")) or "idle" for i in inputs]
-    if any(m == "streaming" for m in modes):
-        return "streaming"
-    if any(m == "recording" for m in modes):
-        return "recording"
-    return "idle"
+    any_stream = any(m in {"streaming", "both"} for m in modes)
+    any_record = any(m in {"recording", "both"} for m in modes)
+    return flags_to_mode(any_stream, any_record)
 
 
 def slot_stream_path(base_path: str, slot: int) -> str:
@@ -181,6 +195,8 @@ def desired_inputs_wire(selected: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "slot": item["slot"],
             "deviceId": item["deviceId"],
             "desiredMode": item["desiredMode"],
+            "streamDesired": bool(item.get("streamDesired", False)),
+            "recordDesired": bool(item.get("recordDesired", False)),
             "label": item.get("label") or "",
         }
         for item in selected

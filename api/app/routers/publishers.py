@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 
@@ -26,7 +27,15 @@ from app.publisher_inputs import (
     slot_stream_path,
     validate_selected_inputs,
 )
+from app.recordings_store import absolute_path, delete_file, remove_publisher_files
 from app.routers.device import set_desired_mode, set_selected_inputs, set_slot_desired_mode
+from app.schedules import (
+    parse_recording_schedule,
+    parse_upload_schedule,
+    schedules_json,
+    validate_recording_schedule,
+    validate_upload_schedule,
+)
 from app.security import generate_secret, require_admin, sign_listen_token
 
 router = APIRouter(tags=["publishers"])
@@ -39,6 +48,7 @@ PUBLISHER_COLUMNS = """
     desired_mode, actual_mode, device_connected,
     device_last_seen_at, device_last_error, selected_inputs,
     available_inputs, noise_reduction,
+    recording_schedule, upload_schedule,
     created_at, updated_at
 """
 
@@ -80,6 +90,19 @@ class ListenTokenBody(BaseModel):
     slot: int | None = None
 
 
+class RecordingScheduleBody(BaseModel):
+    enabled: bool = False
+    startTime: str
+    endTime: str
+    splitMinutes: int = 30
+
+
+class UploadScheduleBody(BaseModel):
+    enabled: bool = False
+    uploadTime: str
+    syncFromDate: str
+
+
 def _any_slot_online(stream_path: str, online: dict[str, bool]) -> bool:
     if online.get(stream_path):
         return True
@@ -116,6 +139,8 @@ def public_publisher(
         "deviceLastSeenAt": row.get("device_last_seen_at"),
         "selectedInputs": selected,
         "noiseReduction": bool(row.get("noise_reduction", True)),
+        "recordingSchedule": parse_recording_schedule(row.get("recording_schedule")),
+        "uploadSchedule": parse_upload_schedule(row.get("upload_schedule")),
         "whipUrl": f"https://{settings.domain}/{stream_path}/whip",
         "whepUrl": f"https://{settings.domain}/{stream_path}/whep",
         "maxInputs": MAX_INPUTS,
@@ -403,7 +428,7 @@ async def set_input_desired_mode(
     if mode is None:
         raise HTTPException(
             status_code=400,
-            detail="حالت نامعتبر است — idle، streaming یا recording",
+            detail="حالت نامعتبر است — idle، streaming، recording یا both",
         )
     existing = await db.fetch_one(
         f"SELECT {PUBLISHER_COLUMNS} FROM publishers WHERE id = %s",
@@ -429,7 +454,7 @@ async def set_publisher_desired_mode(
     if mode is None:
         raise HTTPException(
             status_code=400,
-            detail="حالت نامعتبر است — idle، streaming یا recording",
+            detail="حالت نامعتبر است — idle، streaming، recording یا both",
         )
     existing = await db.fetch_one(
         f"SELECT {PUBLISHER_COLUMNS} FROM publishers WHERE id = %s",
@@ -485,12 +510,167 @@ async def rotate_secret(publisher_id: str, _admin: dict = Depends(require_admin)
     return {"publisher": public_publisher(row, secret, include_detail=True)}
 
 
+@router.put("/api/publishers/{publisher_id}/recording-schedule")
+async def put_recording_schedule(
+    publisher_id: str,
+    body: RecordingScheduleBody,
+    _admin: dict = Depends(require_admin),
+):
+    existing = await db.fetch_one(
+        f"SELECT {PUBLISHER_COLUMNS} FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    try:
+        schedule = validate_recording_schedule(body.model_dump())
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+
+    upload = parse_upload_schedule(existing.get("upload_schedule"))
+    row = await db.fetch_one(
+        f"""
+        UPDATE publishers
+        SET recording_schedule = %s::jsonb, updated_at = NOW()
+        WHERE id = %s
+        RETURNING {PUBLISHER_COLUMNS}
+        """,
+        (schedules_json(schedule), publisher_id),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    await hub.push_schedules(publisher_id, schedule, upload)
+    return {"publisher": public_publisher(row, include_detail=True)}
+
+
+@router.put("/api/publishers/{publisher_id}/upload-schedule")
+async def put_upload_schedule(
+    publisher_id: str,
+    body: UploadScheduleBody,
+    _admin: dict = Depends(require_admin),
+):
+    existing = await db.fetch_one(
+        f"SELECT {PUBLISHER_COLUMNS} FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    try:
+        schedule = validate_upload_schedule(body.model_dump())
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+
+    recording = parse_recording_schedule(existing.get("recording_schedule"))
+    row = await db.fetch_one(
+        f"""
+        UPDATE publishers
+        SET upload_schedule = %s::jsonb, updated_at = NOW()
+        WHERE id = %s
+        RETURNING {PUBLISHER_COLUMNS}
+        """,
+        (schedules_json(schedule), publisher_id),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    await hub.push_schedules(publisher_id, recording, schedule)
+    return {"publisher": public_publisher(row, include_detail=True)}
+
+
+@router.get("/api/publishers/{publisher_id}/files")
+async def list_publisher_files(
+    publisher_id: str, _admin: dict = Depends(require_admin)
+):
+    existing = await db.fetch_one(
+        "SELECT id FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    rows = await db.fetch_all(
+        """
+        SELECT id, filename, size_bytes, sha256, started_at, ended_at, uploaded_at
+        FROM recording_files
+        WHERE publisher_id = %s
+        ORDER BY COALESCE(started_at, uploaded_at) DESC, filename DESC
+        """,
+        (publisher_id,),
+    )
+    return {
+        "files": [
+            {
+                "id": str(r["id"]),
+                "filename": r["filename"],
+                "sizeBytes": int(r["size_bytes"] or 0),
+                "sha256": r.get("sha256"),
+                "startedAt": r.get("started_at"),
+                "endedAt": r.get("ended_at"),
+                "uploadedAt": r.get("uploaded_at"),
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.get("/api/publishers/{publisher_id}/files/{file_id}/download")
+async def download_publisher_file(
+    publisher_id: str,
+    file_id: str,
+    _admin: dict = Depends(require_admin),
+):
+    row = await db.fetch_one(
+        """
+        SELECT id, filename, rel_path
+        FROM recording_files
+        WHERE id = %s AND publisher_id = %s
+        """,
+        (file_id, publisher_id),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="فایل پیدا نشد")
+    try:
+        path = absolute_path(row["rel_path"])
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="فایل روی دیسک نیست")
+    return FileResponse(
+        path,
+        media_type="audio/mp4",
+        filename=row["filename"],
+    )
+
+
+@router.delete("/api/publishers/{publisher_id}/files/{file_id}")
+async def delete_publisher_file(
+    publisher_id: str,
+    file_id: str,
+    _admin: dict = Depends(require_admin),
+):
+    row = await db.fetch_one(
+        """
+        SELECT id, rel_path
+        FROM recording_files
+        WHERE id = %s AND publisher_id = %s
+        """,
+        (file_id, publisher_id),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="فایل پیدا نشد")
+    await db.execute(
+        "DELETE FROM recording_files WHERE id = %s",
+        (file_id,),
+    )
+    delete_file(row["rel_path"])
+    return {"ok": True}
+
+
 @router.delete("/api/publishers/{publisher_id}")
 async def delete_publisher(publisher_id: str, _admin: dict = Depends(require_admin)):
     count = await db.execute("DELETE FROM publishers WHERE id = %s", (publisher_id,))
     if count == 0:
         raise HTTPException(status_code=404, detail="پیدا نشد")
     device_state.clear(publisher_id)
+    remove_publisher_files(publisher_id)
     return {"ok": True}
 
 

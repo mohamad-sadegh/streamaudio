@@ -215,8 +215,17 @@ docker compose up -d --force-recreate mediamtx
 docker compose logs --tail=20 mediamtx
 ```
 
+## Scheduled local recording + upload
+
+Admin manage page is a 3-step setup:
+
+1. Pair phone (QR) and select mic inputs
+2. Daily local record window + split interval (phone writes AAC `.m4a` segments)
+3. Daily upload time + sync-from date (phone ZIPs new files and POSTs to `/api/device/files/upload`)
+
+Uploaded files are stored under `RECORDINGS_DIR` (Compose volume `recordings_data`) and listed on the publisher **فایل‌های ذخیره‌شده** tab. Live WHIP streaming and scheduled local recording can run in parallel (`both` mode).
+
 ## Out of scope (this phase)
 
-- Android app: scan admin QR → WHIP live audio publish
 - Multi-listener user accounts
 - TURN server (add if ICE fails behind strict NAT)
