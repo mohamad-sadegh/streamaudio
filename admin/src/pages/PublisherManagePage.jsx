@@ -132,6 +132,19 @@ export default function PublisherManagePage() {
     }
   }
 
+  async function setAllMode(mode) {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await Publishers.setDesiredMode(id, mode);
+      setPublisher(data.publisher);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!publisher && !error) {
     return (
       <main className="page">
@@ -246,11 +259,33 @@ export default function PublisherManagePage() {
         </div>
 
         <div className="manage-section">
-          <h2>کنترل اسلات‌ها</h2>
-          <p className="muted small">
-            هر ورودی می‌تواند جداگانه استریم، ضبط محلی، یا متوقف باشد. چند استریم را هم‌زمان
-            بشنوید.
-          </p>
+          <div className="manage-section-head">
+            <div>
+              <h2>کنترل اسلات‌ها</h2>
+              <p className="muted small">
+                هر ورودی می‌تواند جداگانه استریم، ضبط محلی، یا متوقف باشد. چند استریم را هم‌زمان
+                بشنوید. گوشی با سرویس پیش‌زمینه ۲۴/۷ به پنل وصل می‌ماند.
+              </p>
+            </div>
+            <div className="row-actions">
+              <button
+                type="button"
+                className="ghost"
+                disabled={busy || !publisher.enabled || selected.length === 0}
+                onClick={() => setAllMode("streaming")}
+              >
+                استریم همه
+              </button>
+              <button
+                type="button"
+                className="danger"
+                disabled={busy || selected.length === 0}
+                onClick={() => setAllMode("idle")}
+              >
+                توقف همه
+              </button>
+            </div>
+          </div>
 
           {selected.length === 0 ? (
             <p className="muted">ابتدا ورودی‌ها را انتخاب و ذخیره کنید.</p>
