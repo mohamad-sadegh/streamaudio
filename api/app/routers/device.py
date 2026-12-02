@@ -26,7 +26,7 @@ PUBLISHER_SELECT = """
     SELECT id, username, label, secret_hash, stream_path, enabled,
            desired_mode, actual_mode, device_connected,
            device_last_seen_at, device_last_error, selected_inputs,
-           available_inputs,
+           available_inputs, noise_reduction,
            created_at, updated_at
     FROM publishers
 """
@@ -75,11 +75,12 @@ async def _authenticate_publisher(ws: WebSocket) -> dict[str, Any] | None:
 
 async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
     row = await db.fetch_one(
-        "SELECT desired_mode, selected_inputs FROM publishers WHERE id = %s",
+        "SELECT desired_mode, selected_inputs, noise_reduction FROM publishers WHERE id = %s",
         (publisher_id,),
     )
     mode = normalize_mode(row["desired_mode"] if row else None) or "idle"
     selected = parse_selected_inputs(row.get("selected_inputs") if row else None)
+    noise_reduction = bool(row.get("noise_reduction", True)) if row else True
     await ws.send_text(
         json.dumps(
             {
@@ -104,6 +105,12 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
                     for i in selected
                 ],
             },
+            ensure_ascii=False,
+        )
+    )
+    await ws.send_text(
+        json.dumps(
+            {"type": "noise_reduction", "enabled": noise_reduction},
             ensure_ascii=False,
         )
     )

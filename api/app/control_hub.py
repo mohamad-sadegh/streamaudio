@@ -70,5 +70,11 @@ class ControlHub:
             },
         )
 
+    async def push_noise_reduction(self, publisher_id: str, enabled: bool) -> bool:
+        return await self.send_json(
+            publisher_id,
+            {"type": "noise_reduction", "enabled": bool(enabled)},
+        )
+
 
 hub = ControlHub()

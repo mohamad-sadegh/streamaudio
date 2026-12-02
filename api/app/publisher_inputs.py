@@ -9,9 +9,42 @@ from app.control_modes import normalize_mode
 
 MAX_INPUTS = 8
 
+DEFAULT_GAIN = 1.0
+DEFAULT_VOLUME = 1.0
+GAIN_MIN = 0.0
+GAIN_MAX = 4.0
+VOLUME_MIN = 0.0
+VOLUME_MAX = 1.0
+
+
+def clamp_gain(value: Any, default: float = DEFAULT_GAIN) -> float:
+    """Admin listen gain (linear). Missing/invalid → default."""
+    if value is None:
+        return float(default)
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    if num != num:  # NaN
+        return float(default)
+    return max(GAIN_MIN, min(GAIN_MAX, num))
+
+
+def clamp_volume(value: Any, default: float = DEFAULT_VOLUME) -> float:
+    """Admin listen volume. Missing/invalid → default."""
+    if value is None:
+        return float(default)
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    if num != num:  # NaN
+        return float(default)
+    return max(VOLUME_MIN, min(VOLUME_MAX, num))
+
 
 def parse_selected_inputs(raw: Any) -> list[dict[str, Any]]:
-    """Normalize DB JSON / list into [{slot, deviceId, label, desiredMode}]."""
+    """Normalize DB JSON / list into [{slot, deviceId, label, desiredMode, gain, volume}]."""
     if raw is None:
         return []
     if isinstance(raw, str):
@@ -43,6 +76,8 @@ def parse_selected_inputs(raw: Any) -> list[dict[str, Any]]:
                 "deviceId": device_id,
                 "label": label,
                 "desiredMode": mode,
+                "gain": clamp_gain(item.get("gain")),
+                "volume": clamp_volume(item.get("volume")),
             }
         )
         if len(out) >= MAX_INPUTS:
@@ -94,6 +129,8 @@ def validate_selected_inputs(items: list[Any]) -> list[dict[str, Any]]:
                 "deviceId": device_id,
                 "label": label,
                 "desiredMode": mode,
+                "gain": clamp_gain(item.get("gain")),
+                "volume": clamp_volume(item.get("volume")),
             }
         )
 

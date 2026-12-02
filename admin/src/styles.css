@@ -658,6 +658,71 @@ label {
   align-items: center;
 }
 
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch-track {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  border: 1px solid var(--line);
+  transition: background 0.15s ease, border-color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: transform 0.15s ease;
+}
+
+.switch.on .switch-track {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.switch.on .switch-track::after {
+  transform: translateX(18px);
+}
+
+[dir="rtl"] .switch.on .switch-track::after,
+html[dir="rtl"] .switch.on .switch-track::after {
+  transform: translateX(-18px);
+}
+
+.switch-label {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.switch input:disabled + .switch-track {
+  opacity: 0.55;
+}
+
+.switch:has(input:disabled) {
+  cursor: wait;
+}
+
 .network-plot {
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -732,6 +797,162 @@ label {
 .slot-listen-actions {
   display: flex;
   gap: 0.5rem;
+}
+
+.slot-listen-levels {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.slot-level {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.slot-level-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.slot-level input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent, #2f6fed);
+}
+
+.eq-panel {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--row-bg);
+}
+
+.eq-panel.disabled {
+  opacity: 0.55;
+}
+
+.eq-panel.bypassed .eq-bands {
+  opacity: 0.45;
+}
+
+.eq-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.eq-panel-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.eq-panel-actions {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+button.ghost.compact {
+  padding: 0.28rem 0.55rem;
+  font-size: 0.78rem;
+  border-radius: 8px;
+}
+
+button.ghost.compact.active {
+  border-color: var(--accent);
+  color: var(--accent-2);
+  background: var(--hover-bg);
+}
+
+.eq-bands {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.2rem;
+  direction: ltr;
+  unicode-bidi: isolate;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+}
+
+.eq-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 2rem;
+  flex: 1 1 0;
+}
+
+.eq-band input[type="range"] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  appearance: none;
+  width: 1.15rem;
+  height: 5.5rem;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.eq-band input[type="range"]::-webkit-slider-runnable-track {
+  width: 0.28rem;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.eq-band input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-right: -0.28rem;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1px solid var(--accent-2);
+  box-shadow: 0 0 0 2px var(--viz-inset);
+}
+
+.eq-band input[type="range"]::-moz-range-track {
+  width: 0.28rem;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.eq-band input[type="range"]::-moz-range-thumb {
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1px solid var(--accent-2);
+}
+
+.eq-band input[type="range"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.eq-band-label {
+  font-size: 0.68rem;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.eq-band-value {
+  font-size: 0.62rem;
+  color: var(--muted);
+  min-height: 0.85rem;
+  word-break: normal;
 }
 
 .warn-text {

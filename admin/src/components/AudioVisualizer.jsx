@@ -1,9 +1,17 @@
 import { useEffect, useRef } from "react";
 
-export default function AudioVisualizer({ stream, active, compact = false }) {
+/**
+ * Spectrum bars. Prefer a shared `analyser` from the listen EQ graph so we do not
+ * open a second AudioContext on the same MediaStream.
+ */
+export default function AudioVisualizer({
+  stream,
+  analyser: externalAnalyser = null,
+  active,
+  compact = false,
+}) {
   const canvasRef = useRef(null);
   const rafRef = useRef(0);
-  const audioRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -14,6 +22,7 @@ export default function AudioVisualizer({ stream, active, compact = false }) {
     let source = null;
     let audioCtx = null;
     let data = null;
+    let ownsContext = false;
 
     const size = () => ({
       width: canvas.clientWidth || 1,
@@ -73,33 +82,41 @@ export default function AudioVisualizer({ stream, active, compact = false }) {
     resize();
     window.addEventListener("resize", resize);
 
-    if (active && stream) {
+    if (active && externalAnalyser) {
+      analyser = externalAnalyser;
+      data = new Uint8Array(analyser.frequencyBinCount);
+      drawLive();
+    } else if (active && stream) {
       audioCtx = new AudioContext();
+      ownsContext = true;
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.75;
       source = audioCtx.createMediaStreamSource(stream);
       source.connect(analyser);
-      // Keep audible via hidden audio element; analyser taps the same stream
       data = new Uint8Array(analyser.frequencyBinCount);
       drawLive();
     } else {
       drawIdle();
     }
 
-    audioRef.current = { audioCtx, source };
-
     return () => {
       cancelAnimationFrame(rafRef.current);
       window.removeEventListener("resize", resize);
       try {
         source?.disconnect();
-        audioCtx?.close();
       } catch {
         /* ignore */
       }
+      if (ownsContext) {
+        try {
+          audioCtx?.close();
+        } catch {
+          /* ignore */
+        }
+      }
     };
-  }, [stream, active]);
+  }, [stream, externalAnalyser, active]);
 
   return (
     <div className={`visualizer${compact ? " compact" : ""}`}>

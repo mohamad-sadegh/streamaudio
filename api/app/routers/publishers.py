@@ -19,7 +19,10 @@ from app.mediamtx import list_paths, path_online_map
 from app.password import hash_password
 from app.publisher_inputs import (
     MAX_INPUTS,
+    clamp_gain,
+    clamp_volume,
     parse_selected_inputs,
+    selected_inputs_json,
     slot_stream_path,
     validate_selected_inputs,
 )
@@ -35,7 +38,7 @@ PUBLISHER_COLUMNS = """
     id, username, label, stream_path, enabled,
     desired_mode, actual_mode, device_connected,
     device_last_seen_at, device_last_error, selected_inputs,
-    available_inputs,
+    available_inputs, noise_reduction,
     created_at, updated_at
 """
 
@@ -48,6 +51,7 @@ class CreatePublisherBody(BaseModel):
 class PatchPublisherBody(BaseModel):
     label: str | None = None
     enabled: bool | None = None
+    noiseReduction: bool | None = None
 
 
 class DesiredModeBody(BaseModel):
@@ -59,10 +63,17 @@ class SelectedInputBody(BaseModel):
     label: str | None = None
     slot: int | None = None
     desiredMode: str | None = None
+    gain: float | None = None
+    volume: float | None = None
 
 
 class SetInputsBody(BaseModel):
     inputs: list[SelectedInputBody] = Field(default_factory=list)
+
+
+class ListenLevelsBody(BaseModel):
+    gain: float | None = None
+    volume: float | None = None
 
 
 class ListenTokenBody(BaseModel):
@@ -104,6 +115,7 @@ def public_publisher(
         "deviceLastError": row.get("device_last_error"),
         "deviceLastSeenAt": row.get("device_last_seen_at"),
         "selectedInputs": selected,
+        "noiseReduction": bool(row.get("noise_reduction", True)),
         "whipUrl": f"https://{settings.domain}/{stream_path}/whip",
         "whepUrl": f"https://{settings.domain}/{stream_path}/whep",
         "maxInputs": MAX_INPUTS,
@@ -230,6 +242,7 @@ async def patch_publisher(
 ):
     fields: list[str] = []
     values: list[Any] = []
+    noise_changed = False
 
     if body.label is not None:
         fields.append("label = %s")
@@ -237,6 +250,10 @@ async def patch_publisher(
     if body.enabled is not None:
         fields.append("enabled = %s")
         values.append(body.enabled)
+    if body.noiseReduction is not None:
+        fields.append("noise_reduction = %s")
+        values.append(bool(body.noiseReduction))
+        noise_changed = True
 
     if not fields:
         raise HTTPException(status_code=400, detail="تغییری نیست")
@@ -262,6 +279,10 @@ async def patch_publisher(
         )
         if refreshed:
             row = refreshed
+    if noise_changed:
+        await hub.push_noise_reduction(
+            publisher_id, bool(row.get("noise_reduction", True))
+        )
     return {"publisher": public_publisher(row)}
 
 
@@ -300,12 +321,17 @@ async def put_publisher_inputs(
         raise HTTPException(status_code=400, detail=str(err)) from err
 
     prev_by_device = {
-        item["deviceId"]: item["desiredMode"]
+        item["deviceId"]: item
         for item in parse_selected_inputs(existing.get("selected_inputs"))
     }
-    for item, raw in zip(selected, payload):
-        if raw.get("desiredMode") is None and item["deviceId"] in prev_by_device:
-            item["desiredMode"] = prev_by_device[item["deviceId"]]
+    for item, raw, body_item in zip(selected, payload, body.inputs):
+        prev = prev_by_device.get(item["deviceId"])
+        if raw.get("desiredMode") is None and prev is not None:
+            item["desiredMode"] = prev["desiredMode"]
+        if "gain" not in body_item.model_fields_set and prev is not None:
+            item["gain"] = prev["gain"]
+        if "volume" not in body_item.model_fields_set and prev is not None:
+            item["volume"] = prev["volume"]
 
     row = await set_selected_inputs(publisher_id, selected, push=True)
     if not row:
@@ -313,6 +339,55 @@ async def put_publisher_inputs(
     return {
         "publisher": public_publisher(row, include_detail=True),
     }
+
+
+@router.post("/api/publishers/{publisher_id}/inputs/{slot}/listen-levels")
+async def set_input_listen_levels(
+    publisher_id: str,
+    slot: int,
+    body: ListenLevelsBody,
+    _admin: dict = Depends(require_admin),
+):
+    """Persist admin listen gain/volume for one slot. Does not push to the phone."""
+    if slot < 0 or slot >= MAX_INPUTS:
+        raise HTTPException(status_code=400, detail="اسلات نامعتبر است")
+    if body.gain is None and body.volume is None:
+        raise HTTPException(status_code=400, detail="gain یا volume لازم است")
+
+    existing = await db.fetch_one(
+        f"SELECT {PUBLISHER_COLUMNS} FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+
+    selected = parse_selected_inputs(existing.get("selected_inputs"))
+    found = False
+    for item in selected:
+        if item["slot"] != slot:
+            continue
+        if body.gain is not None:
+            item["gain"] = clamp_gain(body.gain)
+        if body.volume is not None:
+            item["volume"] = clamp_volume(body.volume)
+        found = True
+        break
+    if not found:
+        raise HTTPException(status_code=404, detail="ورودی انتخاب‌شده پیدا نشد")
+
+    row = await db.fetch_one(
+        f"""
+        UPDATE publishers
+        SET selected_inputs = %s::jsonb,
+            updated_at = NOW()
+        WHERE id = %s
+        RETURNING {PUBLISHER_COLUMNS}
+        """,
+        (selected_inputs_json(selected), publisher_id),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    return {"publisher": public_publisher(row, include_detail=True)}
 
 
 @router.post("/api/publishers/{publisher_id}/inputs/{slot}/desired-mode")

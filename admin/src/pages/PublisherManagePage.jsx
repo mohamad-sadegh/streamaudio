@@ -19,6 +19,7 @@ export default function PublisherManagePage() {
   const [publisher, setPublisher] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [noiseBusy, setNoiseBusy] = useState(false);
   const [slotBusy, setSlotBusy] = useState(null);
   const [draftDeviceIds, setDraftDeviceIds] = useState([]);
 
@@ -85,6 +86,8 @@ export default function PublisherManagePage() {
           slot: prev?.slot ?? index,
           label: device?.label || prev?.label || `ورودی ${deviceId}`,
           desiredMode: prev?.desiredMode || "idle",
+          gain: prev?.gain ?? 1,
+          volume: prev?.volume ?? 1,
         };
       });
       // Reassign contiguous slots 0..n-1 for stability
@@ -117,6 +120,31 @@ export default function PublisherManagePage() {
 
   async function applyDraft() {
     await saveInputs(draftDeviceIds);
+  }
+
+  async function setNoiseReduction(enabled) {
+    setNoiseBusy(true);
+    setError("");
+    try {
+      const data = await Publishers.update(id, { noiseReduction: enabled });
+      setPublisher((prev) =>
+        prev ? { ...prev, ...data.publisher, ...prevDetail(prev, data.publisher) } : data.publisher,
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setNoiseBusy(false);
+    }
+  }
+
+  function prevDetail(prev, next) {
+    // Keep polled detail fields if PATCH response is a summary-only publisher.
+    return {
+      availableInputs: next.availableInputs ?? prev.availableInputs,
+      actualInputs: next.actualInputs ?? prev.actualInputs,
+      telemetry: next.telemetry ?? prev.telemetry,
+      slotPaths: next.slotPaths ?? prev.slotPaths,
+    };
   }
 
   async function setSlotMode(slot, mode) {
@@ -198,6 +226,27 @@ export default function PublisherManagePage() {
           <h2>وضعیت شبکه</h2>
           <p className="muted small">نرخ ارسال زنده از گوشی (به‌ازای هر اسلات استریم)</p>
           <NetworkPlot telemetry={publisher.telemetry || []} />
+        </div>
+
+        <div className="manage-section">
+          <div className="manage-section-head">
+            <div>
+              <h2>صدا</h2>
+              <p className="muted small">
+                فیلتر کاهش نویز روی استریم زنده گوشی. تغییر آن استریم فعال را لحظه‌ای از نو وصل می‌کند.
+              </p>
+            </div>
+            <label className={`switch ${publisher.noiseReduction !== false ? "on" : ""}`}>
+              <input
+                type="checkbox"
+                checked={publisher.noiseReduction !== false}
+                disabled={noiseBusy}
+                onChange={(e) => setNoiseReduction(e.target.checked)}
+              />
+              <span className="switch-track" aria-hidden="true" />
+              <span className="switch-label">کاهش نویز</span>
+            </label>
+          </div>
         </div>
 
         <div className="manage-section">
@@ -339,6 +388,8 @@ export default function PublisherManagePage() {
                       slot={item.slot}
                       label={item.label}
                       active={actualMode === "streaming" || item.desiredMode === "streaming"}
+                      gain={item.gain ?? 1}
+                      volume={item.volume ?? 1}
                     />
                   </article>
                 );

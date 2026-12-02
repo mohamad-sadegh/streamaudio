@@ -71,6 +71,11 @@ export const Publishers = {
       method: "POST",
       body: { mode },
     }),
+  setInputListenLevels: (id, slot, levels) =>
+    api(`/api/publishers/${id}/inputs/${slot}/listen-levels`, {
+      method: "POST",
+      body: levels,
+    }),
   setDesiredMode: (id, mode) =>
     api(`/api/publishers/${id}/desired-mode`, {
       method: "POST",
