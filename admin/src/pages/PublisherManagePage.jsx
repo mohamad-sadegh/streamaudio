@@ -15,8 +15,8 @@ const MODE_LABELS = {
 
 const OPS_TABS = [
   { id: "live", label: "استریم زنده" },
-  { id: "files", label: "فایل‌ها" },
   { id: "inputs", label: "ورودی‌ها" },
+  { id: "files", label: "فایل‌ها" },
   { id: "advanced", label: "پیشرفته" },
 ];
 
