@@ -160,7 +160,7 @@ export default function ScheduleSetupModal({
             </label>
             <div className="schedule-grid">
               <label>
-                شروع روزانه (تهران) — ۲۴ ساعته
+                شروع روزانه
                 <TehranTimeInput
                   required
                   value={recordForm.startTime}
@@ -170,7 +170,7 @@ export default function ScheduleSetupModal({
                 />
               </label>
               <label>
-                پایان روزانه (تهران) — ۲۴ ساعته
+                پایان روزانه
                 <TehranTimeInput
                   required
                   value={recordForm.endTime}
@@ -224,7 +224,7 @@ export default function ScheduleSetupModal({
             </label>
             <div className="schedule-grid">
               <label>
-                ساعت آپلود روزانه (تهران) — ۲۴ ساعته
+                ساعت آپلود روزانه
                 <TehranTimeInput
                   required
                   value={uploadForm.uploadTime}
