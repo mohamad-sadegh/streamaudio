@@ -321,34 +321,6 @@ export default function PublisherManagePage() {
         </div>
       </header>
 
-      <section className="panel unlock-secret-panel" aria-label="عبارت قفل ماشین‌حساب">
-        <div className="unlock-secret-head">
-          <div>
-            <h2>عبارت قفل ماشین‌حساب</h2>
-            <p className="muted small">
-              این عبارت را در اپ Calculator وارد کنید و = بزنید تا پنل باز شود.
-            </p>
-          </div>
-          <code className="mono unlock-secret-value" dir="ltr">
-            {publisher.unlockExpression || "—"}
-          </code>
-        </div>
-        <form className="create-form" onSubmit={saveUnlockExpression}>
-          <input
-            className="mono"
-            value={unlockDraft}
-            onChange={(e) => setUnlockDraft(e.target.value)}
-            placeholder="مثلاً 84+27"
-            disabled={unlockBusy}
-            dir="ltr"
-            aria-label="عبارت قفل"
-          />
-          <button type="submit" disabled={unlockBusy}>
-            ذخیره عبارت
-          </button>
-        </form>
-      </section>
-
       <section className="manage-stats" aria-label="وضعیت دستگاه">
         <article className="manage-stat">
           <p className="metric-label">دستگاه</p>
@@ -641,6 +613,33 @@ export default function PublisherManagePage() {
                   <span className="switch-label">کاهش نویز</span>
                 </label>
               </div>
+            </div>
+            <div className="manage-section unlock-secret-panel">
+              <div className="unlock-secret-head">
+                <div>
+                  <h2>عبارت قفل ماشین‌حساب</h2>
+                  <p className="muted small">
+                    این عبارت را در اپ Calculator وارد کنید و = بزنید تا پنل باز شود.
+                  </p>
+                </div>
+                <code className="mono unlock-secret-value" dir="ltr">
+                  {publisher.unlockExpression || "—"}
+                </code>
+              </div>
+              <form className="create-form" onSubmit={saveUnlockExpression}>
+                <input
+                  className="mono"
+                  value={unlockDraft}
+                  onChange={(e) => setUnlockDraft(e.target.value)}
+                  placeholder="مثلاً 84+27"
+                  disabled={unlockBusy}
+                  dir="ltr"
+                  aria-label="عبارت قفل"
+                />
+                <button type="submit" disabled={unlockBusy}>
+                  ذخیره عبارت
+                </button>
+              </form>
             </div>
           </div>
         ) : null}

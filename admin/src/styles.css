@@ -1804,11 +1804,142 @@ html[dir="rtl"] .switch.on .switch-track::after {
   color: var(--muted);
 }
 
-/* Schedule wall-clock inputs (Tehran times, LTR digits). */
-.tehran-time-input {
+/* 24h Tehran wall-clock picker (Latin digits). */
+.tehran-time-picker {
+  position: relative;
+  width: 100%;
+}
+
+.tehran-time-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg0);
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
   direction: ltr;
   text-align: left;
+  cursor: pointer;
+}
+
+.tehran-time-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.tehran-time-trigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.tehran-time-picker.disabled .tehran-time-trigger,
+.tehran-time-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tehran-time-value {
+  letter-spacing: 0.04em;
+}
+
+.tehran-time-chevron {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.tehran-time-picker.open .tehran-time-chevron {
+  transform: rotate(180deg);
+}
+
+.tehran-time-panel {
+  min-width: 12.5rem;
+  padding: 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 0.55rem;
+}
+
+.tehran-time-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+.tehran-time-col {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.tehran-time-col-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.tehran-time-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.2rem;
+  max-height: 11.5rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg0);
+  scroll-snap-type: y proximity;
+}
+
+.tehran-time-list li {
+  margin: 0;
+}
+
+.tehran-time-list button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
   font-variant-numeric: tabular-nums;
+  padding: 0.4rem 0.35rem;
+  border-radius: 6px;
+  cursor: pointer;
+  direction: ltr;
+  scroll-snap-align: center;
+}
+
+.tehran-time-list button:hover {
+  background: var(--hover-bg);
+}
+
+.tehran-time-list button.on {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.tehran-time-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tehran-time-required-mirror {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }
 
 .jalali-datepicker-wrap {
@@ -1834,7 +1965,7 @@ html[dir="rtl"] .switch.on .switch-track::after {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg0);
-  color: var(--text);
+  color: var(--ink);
 }
 
 .jalali-required-mirror {
