@@ -774,6 +774,134 @@ label {
   font-weight: 600;
 }
 
+.manage-stat-clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.manage-stat-clickable:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--hover-bg);
+}
+
+.manage-stat-schedule {
+  font-size: 1.05rem;
+}
+
+.icon-btn {
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.icon-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--hover-bg);
+  color: var(--accent-2);
+}
+
+.icon-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cog-btn span {
+  display: block;
+  transform: translateY(-1px);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(4px);
+}
+
+.modal-dialog {
+  width: min(560px, 100%);
+  max-height: min(90vh, 720px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 0;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 1.15rem 1.2rem 0.85rem;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.modal-steps {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 1.2rem 0.85rem;
+}
+
+.modal-step-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--row-bg);
+  border: 1px solid var(--line);
+}
+
+.modal-step-dot.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.modal-step-line {
+  flex: 1;
+  height: 2px;
+  background: var(--line);
+  border-radius: 999px;
+}
+
+.modal-step-line.on {
+  background: var(--accent);
+}
+
+.modal-error {
+  margin: 0 1.2rem 0.5rem;
+}
+
+.modal-body {
+  padding: 0 1.2rem 1.2rem;
+}
+
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
 .manage-alert {
   border: 1px solid var(--line);
   border-radius: var(--radius);

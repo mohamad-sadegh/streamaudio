@@ -182,13 +182,25 @@ export default function SlotListenPanel({
     };
   }, []);
 
-  // Sync from server when props change — skip while a local edit is pending save.
+  // Sync from server when props change — never overwrite in-progress local edits,
+  // and keep dirty until polled props catch up to what we saved.
   useEffect(() => {
-    if (levelsDirtyRef.current) return;
     const nextGain = clampGain(gainProp);
     const nextVolume = clampVolume(volumeProp);
+    if (levelsDirtyRef.current) {
+      const { gain: g, volume: v } = levelsRef.current;
+      if (
+        Math.abs(nextGain - g) < 0.001 &&
+        Math.abs(nextVolume - v) < 0.001
+      ) {
+        levelsDirtyRef.current = false;
+      }
+      return;
+    }
     setGain((prev) => (Math.abs(prev - nextGain) < 0.001 ? prev : nextGain));
-    setVolume((prev) => (Math.abs(prev - nextVolume) < 0.001 ? prev : nextVolume));
+    setVolume((prev) =>
+      Math.abs(prev - nextVolume) < 0.001 ? prev : nextVolume,
+    );
     levelsRef.current = { gain: nextGain, volume: nextVolume };
     applyLevelsToGraph();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -283,7 +295,9 @@ export default function SlotListenPanel({
         volume: nextVolume,
       })
         .then(() => {
-          levelsDirtyRef.current = false;
+          // Stay dirty until parent poll reflects these values (avoids snap-back).
+          levelsDirtyRef.current = true;
+          levelsRef.current = { gain: nextGain, volume: nextVolume };
         })
         .catch((err) => {
           levelsDirtyRef.current = false;

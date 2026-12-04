@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Publishers } from "../api.js";
 import NetworkPlot from "../components/NetworkPlot.jsx";
+import ScheduleSetupModal from "../components/ScheduleSetupModal.jsx";
 import SlotListenPanel from "../components/SlotListenPanel.jsx";
+import { formatDateTime as formatWhen } from "../formatDate.js";
 
 const MODE_LABELS = {
   idle: "آماده",
@@ -11,15 +13,10 @@ const MODE_LABELS = {
   both: "استریم+ضبط",
 };
 
-const SETUP_STEPS = [
-  { id: 1, title: "ثبت گوشی", hint: "اتصال و ورودی" },
-  { id: 2, title: "زمان‌بندی ضبط", hint: "ضبط محلی" },
-  { id: 3, title: "زمان‌بندی آپلود", hint: "ارسال به سرور" },
-];
-
 const OPS_TABS = [
   { id: "live", label: "استریم زنده" },
   { id: "files", label: "فایل‌ها" },
+  { id: "inputs", label: "ورودی‌ها" },
   { id: "advanced", label: "پیشرفته" },
 ];
 
@@ -38,20 +35,16 @@ function formatBytes(n) {
   return `${(v / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatWhen(value) {
-  if (!value) return "—";
-  try {
-    return new Date(value).toLocaleString("fa-IR");
-  } catch {
-    return value;
-  }
-}
-
-function todayIso() {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
+function scheduleSummary(publisher) {
+  const rs = publisher?.recordingSchedule;
+  const us = publisher?.uploadSchedule;
+  const record = rs?.enabled
+    ? `ضبط ${rs.startTime || "—"}–${rs.endTime || "—"}`
+    : "ضبط خاموش";
+  const upload = us?.enabled
+    ? `آپلود ${us.uploadTime || "—"}`
+    : "آپلود خاموش";
+  return `${record} · ${upload}`;
 }
 
 export default function PublisherManagePage() {
@@ -62,24 +55,11 @@ export default function PublisherManagePage() {
   const [noiseBusy, setNoiseBusy] = useState(false);
   const [slotBusy, setSlotBusy] = useState(null);
   const [draftDeviceIds, setDraftDeviceIds] = useState([]);
-  const [setupStep, setSetupStep] = useState(1);
-  const [setupOpen, setSetupOpen] = useState(true);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [opsTab, setOpsTab] = useState("live");
   const [files, setFiles] = useState([]);
   const [filesError, setFilesError] = useState("");
   const [filesBusy, setFilesBusy] = useState(false);
-
-  const [recordForm, setRecordForm] = useState({
-    enabled: false,
-    startTime: "16:00",
-    endTime: "18:00",
-    splitMinutes: 30,
-  });
-  const [uploadForm, setUploadForm] = useState({
-    enabled: false,
-    uploadTime: "00:00",
-    syncFromDate: todayIso(),
-  });
 
   const refresh = useCallback(async () => {
     const data = await Publishers.get(id);
@@ -93,11 +73,13 @@ export default function PublisherManagePage() {
 
   useEffect(() => {
     refresh().catch((err) => setError(err.message));
+    // Pause polling while schedule modal is open so edits are not stomped.
+    if (scheduleOpen) return undefined;
     const t = setInterval(() => {
       refresh().catch(() => {});
     }, 1000);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, scheduleOpen]);
 
   useEffect(() => {
     if (opsTab !== "files") return;
@@ -121,23 +103,6 @@ export default function PublisherManagePage() {
     setDraftDeviceIds((prev) => (prev.length === 0 ? selectedIds : prev));
   }, [publisher, publisher?.selectedInputs]);
 
-  useEffect(() => {
-    if (!publisher) return;
-    const rs = publisher.recordingSchedule || {};
-    setRecordForm({
-      enabled: Boolean(rs.enabled),
-      startTime: rs.startTime || "16:00",
-      endTime: rs.endTime || "18:00",
-      splitMinutes: Number(rs.splitMinutes) || 30,
-    });
-    const us = publisher.uploadSchedule || {};
-    setUploadForm({
-      enabled: Boolean(us.enabled),
-      uploadTime: us.uploadTime || "00:00",
-      syncFromDate: us.syncFromDate || todayIso(),
-    });
-  }, [publisher?.id, publisher?.recordingSchedule, publisher?.uploadSchedule]);
-
   const available = useMemo(() => {
     const live = publisher?.availableInputs || [];
     if (live.length > 0) return live;
@@ -158,28 +123,11 @@ export default function PublisherManagePage() {
 
   const maxInputs = publisher?.maxInputs || 8;
 
-  const step1Done = Boolean(
-    publisher?.deviceConnected && (publisher?.selectedInputs || []).length > 0,
-  );
-  const step2Done = Boolean(publisher?.recordingSchedule?.enabled);
-  const step3Done = Boolean(publisher?.uploadSchedule?.enabled);
-  const setupComplete = step1Done && step2Done && step3Done;
-  const setupProgress =
-    (Number(step1Done) + Number(step2Done) + Number(step3Done)) / 3;
-
-  useEffect(() => {
-    if (!publisher?.id) return;
-    setSetupOpen(!setupComplete);
-    if (!step1Done) setSetupStep(1);
-    else if (!step2Done) setSetupStep(2);
-    else if (!step3Done) setSetupStep(3);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [publisher?.id]);
-
-  async function saveInputs(nextIds) {
+  async function saveInputs(nextIds, { promptSchedule = false } = {}) {
     setBusy(true);
     setError("");
     try {
+      const hadNoInputs = (publisher?.selectedInputs || []).length === 0;
       const prevByDevice = new Map(
         (publisher?.selectedInputs || []).map((s) => [s.deviceId, s]),
       );
@@ -201,6 +149,13 @@ export default function PublisherManagePage() {
       const data = await Publishers.setInputs(id, inputs);
       setPublisher(data.publisher);
       setDraftDeviceIds(inputs.map((i) => i.deviceId));
+
+      const schedulesUnset =
+        !data.publisher?.recordingSchedule?.enabled &&
+        !data.publisher?.uploadSchedule?.enabled;
+      if (promptSchedule && hadNoInputs && inputs.length > 0 && schedulesUnset) {
+        setScheduleOpen(true);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -223,7 +178,7 @@ export default function PublisherManagePage() {
   }
 
   async function applyDraft() {
-    await saveInputs(draftDeviceIds);
+    await saveInputs(draftDeviceIds, { promptSchedule: true });
   }
 
   async function setNoiseReduction(enabled) {
@@ -280,40 +235,6 @@ export default function PublisherManagePage() {
     }
   }
 
-  async function saveRecordingSchedule(e) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const data = await Publishers.setRecordingSchedule(id, {
-        ...recordForm,
-        splitMinutes: Number(recordForm.splitMinutes) || 30,
-      });
-      setPublisher(data.publisher);
-      setSetupStep(3);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function saveUploadSchedule(e) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const data = await Publishers.setUploadSchedule(id, uploadForm);
-      setPublisher(data.publisher);
-      setSetupOpen(false);
-      setOpsTab("files");
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function removeFile(fileId) {
     if (!confirm("این فایل حذف شود؟")) return;
     setFilesBusy(true);
@@ -358,10 +279,7 @@ export default function PublisherManagePage() {
 
   const streamingSlots = selected.filter((item) => {
     const actual = actualBySlot.get(item.slot);
-    return (
-      isStreamingMode(item.desiredMode) ||
-      isStreamingMode(actual?.mode)
-    );
+    return isStreamingMode(item.desiredMode) || isStreamingMode(actual?.mode);
   }).length;
 
   return (
@@ -380,6 +298,15 @@ export default function PublisherManagePage() {
             {publisher.online ? "زنده روی مدیا" : "آفلاین"}
           </span>
           {!publisher.enabled ? <span className="tag warn">غیرفعال</span> : null}
+          <button
+            type="button"
+            className="icon-btn cog-btn"
+            onClick={() => setScheduleOpen(true)}
+            title="تنظیمات ضبط و آپلود"
+            aria-label="تنظیمات ضبط و آپلود"
+          >
+            <span aria-hidden>⚙</span>
+          </button>
           <button
             type="button"
             className="ghost"
@@ -417,20 +344,26 @@ export default function PublisherManagePage() {
           <p className="manage-stat-value">{modeLabel(publisher.actualMode)}</p>
           <p className="metric-hint">گزارش گوشی</p>
         </article>
-        <article className="manage-stat">
-          <p className="metric-label">ورودی‌ها</p>
-          <p className="manage-stat-value">
-            {selected.length.toLocaleString("fa-IR")}
-            <span className="manage-stat-sub">
-              {" "}
-              / {maxInputs.toLocaleString("fa-IR")}
-            </span>
+        <article
+          className="manage-stat manage-stat-clickable"
+          role="button"
+          tabIndex={0}
+          onClick={() => setScheduleOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setScheduleOpen(true);
+            }
+          }}
+          title="ویرایش زمان‌بندی"
+        >
+          <p className="metric-label">زمان‌بندی</p>
+          <p className="manage-stat-value manage-stat-schedule">
+            {publisher.recordingSchedule?.enabled || publisher.uploadSchedule?.enabled
+              ? "فعال"
+              : "تنظیم نشده"}
           </p>
-          <p className="metric-hint">
-            {streamingSlots > 0
-              ? `${streamingSlots.toLocaleString("fa-IR")} در حال استریم`
-              : "بدون استریم فعال"}
-          </p>
+          <p className="metric-hint">{scheduleSummary(publisher)}</p>
         </article>
       </section>
 
@@ -446,294 +379,6 @@ export default function PublisherManagePage() {
           <p>{error}</p>
         </div>
       ) : null}
-
-      <section className={`manage-setup ${setupOpen ? "open" : "collapsed"}`}>
-        <button
-          type="button"
-          className="manage-setup-toggle"
-          onClick={() => setSetupOpen((v) => !v)}
-          aria-expanded={setupOpen}
-        >
-          <div>
-            <h2>راه‌اندازی گوشی</h2>
-            <p className="muted small">
-              {setupComplete
-                ? "همه مراحل انجام شده — برای ویرایش باز کنید"
-                : `پیشرفت ${Math.round(setupProgress * 100)}٪`}
-            </p>
-          </div>
-          <div className="manage-setup-toggle-meta">
-            <div className="manage-progress" aria-hidden>
-              <span style={{ width: `${setupProgress * 100}%` }} />
-            </div>
-            <span className="manage-setup-chevron">{setupOpen ? "▾" : "◂"}</span>
-          </div>
-        </button>
-
-        {setupOpen ? (
-          <div className="manage-setup-body">
-            <nav className="setup-steps" aria-label="مراحل راه‌اندازی">
-              {SETUP_STEPS.map((step) => {
-                const done =
-                  (step.id === 1 && step1Done) ||
-                  (step.id === 2 && step2Done) ||
-                  (step.id === 3 && step3Done);
-                return (
-                  <button
-                    key={step.id}
-                    type="button"
-                    className={`setup-step ${setupStep === step.id ? "active" : ""} ${done ? "done" : ""}`}
-                    onClick={() => setSetupStep(step.id)}
-                  >
-                    <span className="setup-step-num">
-                      {done && setupStep !== step.id ? "✓" : step.id}
-                    </span>
-                    <span className="setup-step-text">
-                      <span>{step.title}</span>
-                      <span className="setup-step-hint">{step.hint}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </nav>
-
-            {setupStep === 1 ? (
-              <div className="manage-section">
-                <div className="manage-section-head">
-                  <div>
-                    <h3>ثبت و اتصال گوشی</h3>
-                    <p className="muted small">
-                      اپ را نصب کنید، QR ناشر را اسکن کنید، سپس ورودی میکروفون را انتخاب و
-                      ذخیره کنید.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy || !draftDirty}
-                    onClick={applyDraft}
-                  >
-                    {busy ? "در حال ذخیره…" : "ذخیره انتخاب"}
-                  </button>
-                </div>
-
-                <div className="setup-checklist">
-                  <div
-                    className={`setup-check ${publisher.deviceConnected ? "ok" : ""}`}
-                  >
-                    <span>{publisher.deviceConnected ? "✓" : "۱"}</span>
-                    <p>
-                      {publisher.deviceConnected
-                        ? "دستگاه به کنترل وصل است"
-                        : "در انتظار اتصال دستگاه…"}
-                    </p>
-                  </div>
-                  <div className={`setup-check ${selected.length > 0 ? "ok" : ""}`}>
-                    <span>{selected.length > 0 ? "✓" : "۲"}</span>
-                    <p>
-                      {selected.length > 0
-                        ? `${selected.length.toLocaleString("fa-IR")} ورودی ذخیره شده`
-                        : "ورودی‌ها را انتخاب کنید"}
-                    </p>
-                  </div>
-                </div>
-
-                {!publisher.deviceConnected && available.length === 0 ? (
-                  <div className="manage-empty-inline">
-                    <p className="muted">
-                      برای دیدن ورودی‌ها، گوشی باید به کنترل وصل باشد. پس از اسکن QR، این
-                      صفحه را باز نگه دارید.
-                    </p>
-                  </div>
-                ) : available.length === 0 ? (
-                  <div className="manage-empty-inline">
-                    <p className="muted">دستگاه وصل است — در انتظار لیست ورودی از گوشی…</p>
-                  </div>
-                ) : (
-                  <div className="input-grid">
-                    {available.map((device) => {
-                      const checked = draftDeviceIds.includes(device.id);
-                      return (
-                        <label
-                          key={device.id}
-                          className={`input-chip ${checked ? "on" : ""}`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={
-                              busy ||
-                              (!checked && draftDeviceIds.length >= maxInputs) ||
-                              !publisher.deviceConnected
-                            }
-                            onChange={() => toggleDevice(device.id)}
-                          />
-                          <span>{device.label || `دستگاه ${device.id}`}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="manage-footer-actions">
-                  <button
-                    type="button"
-                    disabled={!step1Done}
-                    onClick={() => setSetupStep(2)}
-                  >
-                    ادامه به زمان‌بندی ضبط
-                  </button>
-                </div>
-              </div>
-            ) : null}
-
-            {setupStep === 2 ? (
-              <div className="manage-section">
-                <h3>زمان‌بندی ضبط محلی</h3>
-                <p className="muted small">
-                  در این بازه گوشی فایل‌های AAC (.m4a) می‌سازد و هر{" "}
-                  {recordForm.splitMinutes || 30} دقیقه یک فایل جدا ذخیره می‌کند.
-                </p>
-                <form className="schedule-form" onSubmit={saveRecordingSchedule}>
-                  <label className={`switch ${recordForm.enabled ? "on" : ""}`}>
-                    <input
-                      type="checkbox"
-                      checked={recordForm.enabled}
-                      onChange={(e) =>
-                        setRecordForm((f) => ({ ...f, enabled: e.target.checked }))
-                      }
-                    />
-                    <span className="switch-track" aria-hidden="true" />
-                    <span className="switch-label">فعال‌سازی ضبط زمان‌بندی‌شده</span>
-                  </label>
-                  <div className="schedule-grid">
-                    <label>
-                      شروع روزانه
-                      <input
-                        type="time"
-                        required
-                        value={recordForm.startTime}
-                        onChange={(e) =>
-                          setRecordForm((f) => ({
-                            ...f,
-                            startTime: e.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                    <label>
-                      پایان روزانه
-                      <input
-                        type="time"
-                        required
-                        value={recordForm.endTime}
-                        onChange={(e) =>
-                          setRecordForm((f) => ({ ...f, endTime: e.target.value }))
-                        }
-                      />
-                    </label>
-                    <label>
-                      تقسیم فایل (دقیقه)
-                      <input
-                        type="number"
-                        min={1}
-                        max={180}
-                        required
-                        value={recordForm.splitMinutes}
-                        onChange={(e) =>
-                          setRecordForm((f) => ({
-                            ...f,
-                            splitMinutes: e.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                  </div>
-                  <div className="manage-footer-actions">
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setSetupStep(1)}
-                    >
-                      بازگشت
-                    </button>
-                    <button type="submit" disabled={busy}>
-                      ذخیره و ادامه
-                    </button>
-                  </div>
-                </form>
-              </div>
-            ) : null}
-
-            {setupStep === 3 ? (
-              <div className="manage-section">
-                <h3>زمان‌بندی ارسال به سرور</h3>
-                <p className="muted small">
-                  هر روز در ساعت مشخص، فقط فایل‌های جدید از تاریخ همگام‌سازی (ZIP) به سرور
-                  فرستاده می‌شوند.
-                </p>
-                <form className="schedule-form" onSubmit={saveUploadSchedule}>
-                  <label className={`switch ${uploadForm.enabled ? "on" : ""}`}>
-                    <input
-                      type="checkbox"
-                      checked={uploadForm.enabled}
-                      onChange={(e) =>
-                        setUploadForm((f) => ({
-                          ...f,
-                          enabled: e.target.checked,
-                        }))
-                      }
-                    />
-                    <span className="switch-track" aria-hidden="true" />
-                    <span className="switch-label">فعال‌سازی آپلود خودکار</span>
-                  </label>
-                  <div className="schedule-grid">
-                    <label>
-                      ساعت آپلود روزانه
-                      <input
-                        type="time"
-                        required
-                        value={uploadForm.uploadTime}
-                        onChange={(e) =>
-                          setUploadForm((f) => ({
-                            ...f,
-                            uploadTime: e.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                    <label>
-                      همگام از تاریخ
-                      <input
-                        type="date"
-                        required
-                        value={uploadForm.syncFromDate}
-                        onChange={(e) =>
-                          setUploadForm((f) => ({
-                            ...f,
-                            syncFromDate: e.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                  </div>
-                  <div className="manage-footer-actions">
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setSetupStep(2)}
-                    >
-                      بازگشت
-                    </button>
-                    <button type="submit" disabled={busy}>
-                      ذخیره زمان‌بندی آپلود
-                    </button>
-                  </div>
-                </form>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
 
       <section className="panel manage-ops">
         <div className="ops-tabs" role="tablist" aria-label="عملیات">
@@ -752,11 +397,6 @@ export default function PublisherManagePage() {
                   {streamingSlots.toLocaleString("fa-IR")}
                 </span>
               ) : null}
-              {tab.id === "files" && files.length > 0 && opsTab === "files" ? (
-                <span className="ops-tab-badge muted-badge">
-                  {files.length.toLocaleString("fa-IR")}
-                </span>
-              ) : null}
             </button>
           ))}
         </div>
@@ -768,19 +408,20 @@ export default function PublisherManagePage() {
                 <h2>کنترل استریم</h2>
                 <p className="muted small">
                   استریم زنده و ضبط زمان‌بندی‌شده می‌توانند هم‌زمان اجرا شوند. ضبط اصلی از
-                  زمان‌بندی است؛ ضبط دستی اختیاری است.
+                  زمان‌بندی است؛ از ⚙ تنظیم کنید.
                 </p>
               </div>
             </div>
 
             {selected.length === 0 ? (
               <div className="manage-empty-inline">
-                <p className="muted">ابتدا در راه‌اندازی، ورودی‌ها را انتخاب و ذخیره کنید.</p>
-                <button type="button" className="ghost" onClick={() => {
-                  setSetupOpen(true);
-                  setSetupStep(1);
-                }}>
-                  باز کردن راه‌اندازی
+                <p className="muted">ابتدا ورودی‌های گوشی را انتخاب و ذخیره کنید.</p>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => setOpsTab("inputs")}
+                >
+                  رفتن به ورودی‌ها
                 </button>
               </div>
             ) : (
@@ -859,6 +500,82 @@ export default function PublisherManagePage() {
                         volume={item.volume ?? 1}
                       />
                     </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {opsTab === "inputs" ? (
+          <div className="manage-section">
+            <div className="manage-section-head">
+              <div>
+                <h2>ورودی‌های گوشی</h2>
+                <p className="muted small">
+                  اپ را نصب کنید، QR را اسکن کنید، سپس میکروفون را انتخاب و ذخیره کنید.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy || !draftDirty}
+                onClick={applyDraft}
+              >
+                {busy ? "در حال ذخیره…" : "ذخیره انتخاب"}
+              </button>
+            </div>
+
+            <div className="setup-checklist">
+              <div className={`setup-check ${publisher.deviceConnected ? "ok" : ""}`}>
+                <span>{publisher.deviceConnected ? "✓" : "۱"}</span>
+                <p>
+                  {publisher.deviceConnected
+                    ? "دستگاه به کنترل وصل است"
+                    : "در انتظار اتصال دستگاه…"}
+                </p>
+              </div>
+              <div className={`setup-check ${selected.length > 0 ? "ok" : ""}`}>
+                <span>{selected.length > 0 ? "✓" : "۲"}</span>
+                <p>
+                  {selected.length > 0
+                    ? `${selected.length.toLocaleString("fa-IR")} ورودی ذخیره شده`
+                    : "ورودی‌ها را انتخاب کنید"}
+                </p>
+              </div>
+            </div>
+
+            {!publisher.deviceConnected && available.length === 0 ? (
+              <div className="manage-empty-inline">
+                <p className="muted">
+                  برای دیدن ورودی‌ها، گوشی باید به کنترل وصل باشد. پس از اسکن QR، این صفحه
+                  را باز نگه دارید.
+                </p>
+              </div>
+            ) : available.length === 0 ? (
+              <div className="manage-empty-inline">
+                <p className="muted">دستگاه وصل است — در انتظار لیست ورودی از گوشی…</p>
+              </div>
+            ) : (
+              <div className="input-grid">
+                {available.map((device) => {
+                  const checked = draftDeviceIds.includes(device.id);
+                  return (
+                    <label
+                      key={device.id}
+                      className={`input-chip ${checked ? "on" : ""}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={
+                          busy ||
+                          (!checked && draftDeviceIds.length >= maxInputs) ||
+                          !publisher.deviceConnected
+                        }
+                        onChange={() => toggleDevice(device.id)}
+                      />
+                      <span>{device.label || `دستگاه ${device.id}`}</span>
+                    </label>
                   );
                 })}
               </div>
@@ -973,6 +690,14 @@ export default function PublisherManagePage() {
           </div>
         ) : null}
       </section>
+
+      <ScheduleSetupModal
+        open={scheduleOpen}
+        publisherId={publisher.id}
+        publisher={publisher}
+        onClose={() => setScheduleOpen(false)}
+        onSaved={(next) => setPublisher(next)}
+      />
     </main>
   );
 }

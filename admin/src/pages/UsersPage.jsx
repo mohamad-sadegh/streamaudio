@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Users } from "../api.js";
+import { formatDateTime } from "../formatDate.js";
 
 export default function UsersPage({ user }) {
   const [users, setUsers] = useState([]);
@@ -173,9 +174,7 @@ export default function UsersPage({ user }) {
                       </div>
                       <p className="muted small">
                         ایجاد شده{" "}
-                        {u.createdAt
-                          ? new Date(u.createdAt).toLocaleString("fa-IR")
-                          : "—"}
+                        {u.createdAt ? formatDateTime(u.createdAt) : "—"}
                       </p>
                     </div>
                     <div className="row-actions">

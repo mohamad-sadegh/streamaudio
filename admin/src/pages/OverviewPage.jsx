@@ -4,6 +4,7 @@ import { Publishers } from "../api.js";
 import MetricCard from "../components/MetricCard.jsx";
 import OverviewWaveform from "../components/OverviewWaveform.jsx";
 import { ModeBars, StatusBars } from "../components/StatusBars.jsx";
+import { formatTime as formatWhen } from "../formatDate.js";
 
 const MODE_LABELS = {
   idle: "آماده",
@@ -18,19 +19,6 @@ function modeLabel(mode) {
 
 function isStreamingMode(mode) {
   return mode === "streaming" || mode === "both";
-}
-
-function formatWhen(value) {
-  if (!value) return "—";
-  try {
-    return new Date(value).toLocaleTimeString("fa-IR", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-  } catch {
-    return "—";
-  }
 }
 
 function publisherStatus(pub) {
@@ -167,7 +155,7 @@ export default function OverviewPage() {
         <MetricCard
           label="آنلاین روی مدیا"
           value={stats.online.toLocaleString("fa-IR")}
-          hint="مسیر زنده MediaMTX"
+          hint="مسیر زنده"
           hintTone={stats.online > 0 ? "up" : undefined}
         />
         <MetricCard
