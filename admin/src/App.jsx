@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Auth } from "./api.js";
 import AdminLayout from "./components/AdminLayout.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
+import OverviewPage from "./pages/OverviewPage.jsx";
 import PublishersPage from "./pages/PublishersPage.jsx";
 import PublisherManagePage from "./pages/PublisherManagePage.jsx";
 import UsersPage from "./pages/UsersPage.jsx";
@@ -35,7 +36,7 @@ export default function App() {
         path="/login"
         element={
           user ? (
-            <Navigate to="/publishers" replace />
+            <Navigate to="/" replace />
           ) : (
             <LoginPage onLogin={setUser} />
           )
@@ -50,14 +51,14 @@ export default function App() {
           )
         }
       >
-        <Route path="/" element={<Navigate to="/publishers" replace />} />
+        <Route path="/" element={<OverviewPage />} />
         <Route path="/publishers" element={<PublishersPage />} />
         <Route path="/publishers/:id" element={<PublisherManagePage />} />
         <Route path="/users" element={<UsersPage user={user} />} />
         <Route path="/roles" element={<RolesPage />} />
         <Route path="/listen/:id" element={<ListenPage />} />
       </Route>
-      <Route path="*" element={<Navigate to="/publishers" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

@@ -29,7 +29,7 @@ export default function LoginPage({ onLogin }) {
         <ThemeToggle />
       </div>
       <form className="login-panel" onSubmit={submit}>
-        <p className="brand">پژواک</p>
+        <p className="brand brand-mark">پژواک</p>
         <h1>ورود مدیر</h1>
         <p className="muted">دسترسی فقط با دعوت است. ثبت‌نام عمومی وجود ندارد.</p>
 

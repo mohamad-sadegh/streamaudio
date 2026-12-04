@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 
 const SLOT_COLORS = [
-  "#2ec4a2",
-  "#7dffb3",
+  "#4fd1c5",
+  "#7ee0d6",
   "#5b8def",
   "#e6b35a",
   "#ff6b6b",

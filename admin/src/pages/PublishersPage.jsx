@@ -86,13 +86,22 @@ export default function PublishersPage() {
 
   return (
     <main className="page">
-      <section className="panel">
-        <h1>ناشران</h1>
-        <p className="muted">
-          برای دستگاه‌هایی که صدای زنده منتشر می‌کنند، اعتبارنامه بسازید. مدیریت استریم،
-          ضبط، ورودی‌ها و شنیدن از صفحهٔ هر گوشی انجام می‌شود.
-        </p>
+      <header className="page-header">
+        <div>
+          <h1>ناشران</h1>
+          <p className="muted small" style={{ margin: "0.35rem 0 0" }}>
+            برای دستگاه‌هایی که صدای زنده منتشر می‌کنند، اعتبارنامه بسازید.
+          </p>
+        </div>
+        <div className="page-header-actions">
+          <span className="status-pill">
+            <span className={`dot ${publishers.some((p) => p.online) ? "on" : ""}`} />
+            {publishers.filter((p) => p.online).length.toLocaleString("fa-IR")} آنلاین
+          </span>
+        </div>
+      </header>
 
+      <section className="panel">
         <form className="create-form" onSubmit={createPublisher}>
           <input
             placeholder="نام کاربری"

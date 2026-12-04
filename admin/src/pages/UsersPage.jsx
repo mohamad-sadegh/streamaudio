@@ -90,13 +90,22 @@ export default function UsersPage({ user }) {
 
   return (
     <main className="page">
-      <section className="panel">
-        <h1>کاربران</h1>
-        <p className="muted">
-          حساب‌های ورود به پنل با نقش مدیر. ناشران اعتبارنامه دستگاه هستند و جداگانه
-          مدیریت می‌شوند.
-        </p>
+      <header className="page-header">
+        <div>
+          <h1>کاربران</h1>
+          <p className="muted small" style={{ margin: "0.35rem 0 0" }}>
+            حساب‌های ورود به پنل با نقش مدیر. ناشران اعتبارنامه دستگاه هستند و جداگانه
+            مدیریت می‌شوند.
+          </p>
+        </div>
+        <div className="page-header-actions">
+          <span className="status-pill">
+            {users.length.toLocaleString("fa-IR")} کاربر
+          </span>
+        </div>
+      </header>
 
+      <section className="panel">
         <form className="create-form users-form" onSubmit={createUser}>
           <input
             placeholder="نام کاربری"

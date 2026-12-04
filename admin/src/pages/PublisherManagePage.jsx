@@ -322,27 +322,31 @@ export default function PublisherManagePage() {
 
   return (
     <main className="page manage-page">
-      <p className="muted small">
-        <Link to="/publishers">ناشران ←</Link>
-      </p>
+      <header className="page-header">
+        <div>
+          <p className="muted small" style={{ margin: "0 0 0.35rem" }}>
+            <Link to="/publishers">← ناشران</Link>
+          </p>
+          <h1>{publisher.label || publisher.username}</h1>
+          <p className="mono muted small" style={{ margin: "0.25rem 0 0" }}>
+            {publisher.streamPath}
+          </p>
+        </div>
+        <div className="page-header-actions">
+          <span className="status-pill">
+            <span className={`dot ${publisher.online ? "on" : ""}`} />
+            {publisher.online ? "زنده" : "آفلاین"}
+          </span>
+          <span className={`tag ${publisher.deviceConnected ? "ok" : ""}`}>
+            {publisher.deviceConnected ? "دستگاه وصل" : "دستگاه قطع"}
+          </span>
+          <span className="tag">مطلوب: {modeLabel(publisher.desiredMode)}</span>
+          <span className="tag">واقعی: {modeLabel(publisher.actualMode)}</span>
+          {!publisher.enabled ? <span className="tag warn">غیرفعال</span> : null}
+        </div>
+      </header>
 
       <section className="panel">
-        <div className="manage-header">
-          <div>
-            <h1>{publisher.label || publisher.username}</h1>
-            <p className="mono muted small">{publisher.streamPath}</p>
-          </div>
-          <div className="manage-tags">
-            <span className={`dot ${publisher.online ? "on" : "off"}`} />
-            <span className={`tag ${publisher.deviceConnected ? "ok" : ""}`}>
-              {publisher.deviceConnected ? "دستگاه وصل" : "دستگاه قطع"}
-            </span>
-            <span className="tag">مطلوب: {modeLabel(publisher.desiredMode)}</span>
-            <span className="tag">واقعی: {modeLabel(publisher.actualMode)}</span>
-            {!publisher.enabled ? <span className="tag warn">غیرفعال</span> : null}
-          </div>
-        </div>
-
         {publisher.deviceLastError ? (
           <p className="error small">{publisher.deviceLastError}</p>
         ) : null}

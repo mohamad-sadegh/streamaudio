@@ -3,10 +3,16 @@ import { Auth } from "../api.js";
 import ThemeToggle from "./ThemeToggle.jsx";
 
 const NAV = [
+  { to: "/", label: "نمای کلی", end: true },
   { to: "/publishers", label: "ناشران" },
   { to: "/users", label: "کاربران" },
   { to: "/roles", label: "نقش‌ها" },
 ];
+
+function initialOf(name) {
+  if (!name) return "?";
+  return String(name).trim().charAt(0).toUpperCase() || "?";
+}
 
 export default function AdminLayout({ user, onLogout }) {
   const location = useLocation();
@@ -16,7 +22,10 @@ export default function AdminLayout({ user, onLogout }) {
     onLogout();
   }
 
-  function linkActive(to, isActive) {
+  function linkActive(to, isActive, end) {
+    if (to === "/" && end) {
+      return location.pathname === "/";
+    }
     if (
       to === "/publishers" &&
       (location.pathname.startsWith("/listen/") ||
@@ -32,7 +41,7 @@ export default function AdminLayout({ user, onLogout }) {
     <div className="admin-shell">
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <p className="brand">پژواک</p>
+          <p className="brand brand-mark">پژواک</p>
           <p className="muted small">پنل مدیریت</p>
         </div>
 
@@ -41,8 +50,9 @@ export default function AdminLayout({ user, onLogout }) {
             <NavLink
               key={item.to}
               to={item.to}
+              end={Boolean(item.end)}
               className={({ isActive }) =>
-                `sidebar-link${linkActive(item.to, isActive) ? " active" : ""}`
+                `sidebar-link${linkActive(item.to, isActive, item.end) ? " active" : ""}`
               }
             >
               {item.label}
@@ -51,8 +61,15 @@ export default function AdminLayout({ user, onLogout }) {
         </nav>
 
         <div className="sidebar-footer">
-          <p className="muted small">وارد شده به‌عنوان</p>
-          <p className="sidebar-user">{user.username}</p>
+          <div className="sidebar-user-card">
+            <div className="sidebar-avatar" aria-hidden>
+              {initialOf(user.username)}
+            </div>
+            <div className="sidebar-user-meta">
+              <p className="sidebar-user">{user.username}</p>
+              <p className="muted small">مدیر سیستم</p>
+            </div>
+          </div>
           <div className="sidebar-actions">
             <ThemeToggle />
             <button type="button" className="ghost" onClick={logout}>

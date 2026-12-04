@@ -31,10 +31,16 @@ export default function RolesPage() {
 
   return (
     <main className="page">
-      <section className="panel">
-        <h1>نقش‌ها</h1>
-        <p className="muted">نقش‌های ثابت سیستم. نقش سفارشی پشتیبانی نمی‌شود.</p>
+      <header className="page-header">
+        <div>
+          <h1>نقش‌ها</h1>
+          <p className="muted small" style={{ margin: "0.35rem 0 0" }}>
+            نقش‌های ثابت سیستم. نقش سفارشی پشتیبانی نمی‌شود.
+          </p>
+        </div>
+      </header>
 
+      <section className="panel">
         {error ? <p className="error">{error}</p> : null}
 
         <div className="role-grid">
