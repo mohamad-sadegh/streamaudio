@@ -141,6 +141,12 @@ export default function PublishersPage() {
               <p>
                 WHIP: <code className="mono">{secretReveal.whipUrl}</code>
               </p>
+              {secretReveal.unlockExpression ? (
+                <p>
+                  عبارت قفل ماشین‌حساب:{" "}
+                  <code className="mono">{secretReveal.unlockExpression}</code>
+                </p>
+              ) : null}
               <button type="button" className="ghost" onClick={() => setSecretReveal(null)}>
                 بستن
               </button>

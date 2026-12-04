@@ -46,6 +46,8 @@ export default function PublisherManagePage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [noiseBusy, setNoiseBusy] = useState(false);
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [unlockDraft, setUnlockDraft] = useState("");
   const [slotBusy, setSlotBusy] = useState(null);
   const [draftDeviceIds, setDraftDeviceIds] = useState([]);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -69,6 +71,13 @@ export default function PublisherManagePage() {
   useEffect(() => {
     if (!publisher) return;
     setDraftDeviceIds((publisher.selectedInputs || []).map((s) => s.deviceId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publisher?.id]);
+
+  useEffect(() => {
+    if (!publisher) return;
+    setUnlockDraft(publisher.unlockExpression || "");
+    // Only seed from server when opening this publisher (avoid stomping edits while polling).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publisher?.id]);
 
@@ -171,6 +180,30 @@ export default function PublisherManagePage() {
       setError(err.message);
     } finally {
       setNoiseBusy(false);
+    }
+  }
+
+  async function saveUnlockExpression(e) {
+    e.preventDefault();
+    const next = (unlockDraft || "").replace(/\s+/g, "").trim();
+    if (!next) {
+      setError("عبارت قفل خالی است");
+      return;
+    }
+    setUnlockBusy(true);
+    setError("");
+    try {
+      const data = await Publishers.update(id, { unlockExpression: next });
+      setPublisher((prev) =>
+        prev
+          ? { ...prev, ...data.publisher, ...prevDetail(prev, data.publisher) }
+          : data.publisher,
+      );
+      setUnlockDraft(data.publisher.unlockExpression || next);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUnlockBusy(false);
     }
   }
 
@@ -580,6 +613,30 @@ export default function PublisherManagePage() {
                   <span className="switch-label">کاهش نویز</span>
                 </label>
               </div>
+            </div>
+            <div className="manage-section">
+              <div className="manage-section-head">
+                <div>
+                  <h2>عبارت قفل ماشین‌حساب</h2>
+                  <p className="muted small">
+                    کاربر در اپ ماشین‌حساب این عبارت را وارد می‌کند و = را می‌زند تا پنل
+                    باز شود (مثلاً 84+27).
+                  </p>
+                </div>
+              </div>
+              <form className="create-form" onSubmit={saveUnlockExpression}>
+                <input
+                  className="mono"
+                  value={unlockDraft}
+                  onChange={(e) => setUnlockDraft(e.target.value)}
+                  placeholder="مثلاً 84+27"
+                  disabled={unlockBusy}
+                  dir="ltr"
+                />
+                <button type="submit" disabled={unlockBusy}>
+                  ذخیره
+                </button>
+              </form>
             </div>
           </div>
         ) : null}

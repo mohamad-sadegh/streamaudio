@@ -124,7 +124,7 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
     row = await db.fetch_one(
         """
         SELECT desired_mode, selected_inputs, noise_reduction,
-               recording_schedule, upload_schedule
+               recording_schedule, upload_schedule, unlock_expression
         FROM publishers WHERE id = %s
         """,
         (publisher_id,),
@@ -132,6 +132,7 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
     mode = normalize_mode(row["desired_mode"] if row else None) or "idle"
     selected = parse_selected_inputs(row.get("selected_inputs") if row else None)
     noise_reduction = bool(row.get("noise_reduction", True)) if row else True
+    unlock_expression = (row.get("unlock_expression") or "").strip() if row else ""
     schedules = _schedules_payload(row)
     await ws.send_text(
         json.dumps(
@@ -174,6 +175,13 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
             ensure_ascii=False,
         )
     )
+    if unlock_expression:
+        await ws.send_text(
+            json.dumps(
+                {"type": "unlock_expression", "expression": unlock_expression},
+                ensure_ascii=False,
+            )
+        )
 
 
 async def ensure_recording_public_key(publisher_id: str) -> str:

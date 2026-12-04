@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import re
 import tempfile
 import uuid
@@ -53,9 +54,16 @@ PUBLISHER_COLUMNS = """
     desired_mode, actual_mode, device_connected,
     device_last_seen_at, device_last_error, selected_inputs,
     available_inputs, noise_reduction,
-    recording_schedule, upload_schedule,
+    recording_schedule, upload_schedule, unlock_expression,
     created_at, updated_at
 """
+
+
+def generate_unlock_expression() -> str:
+    """Math-looking unlock key, e.g. 84+27 — typed on the Calculator cover then =."""
+    left = random.randint(10, 9999)
+    right = random.randint(10, 999)
+    return f"{left}+{right}"
 
 
 class CreatePublisherBody(BaseModel):
@@ -67,6 +75,7 @@ class PatchPublisherBody(BaseModel):
     label: str | None = None
     enabled: bool | None = None
     noiseReduction: bool | None = None
+    unlockExpression: str | None = None
 
 
 class DesiredModeBody(BaseModel):
@@ -146,6 +155,7 @@ def public_publisher(
         "noiseReduction": bool(row.get("noise_reduction", True)),
         "recordingSchedule": parse_recording_schedule(row.get("recording_schedule")),
         "uploadSchedule": parse_upload_schedule(row.get("upload_schedule")),
+        "unlockExpression": (row.get("unlock_expression") or "").strip(),
         "whipUrl": f"https://{settings.domain}/{stream_path}/whip",
         "whepUrl": f"https://{settings.domain}/{stream_path}/whep",
         "maxInputs": MAX_INPUTS,
@@ -247,15 +257,17 @@ async def create_publisher(
     secret_hash = hash_password(secret)
     label_text = (body.label or "").strip()[:120]
     recording_private_key = generate_private_b64()
+    unlock_expression = generate_unlock_expression()
 
     try:
         async with db.connection() as conn:
             cur = await conn.execute(
                 f"""
                 INSERT INTO publishers (
-                  id, username, label, secret_hash, stream_path, recording_private_key
+                  id, username, label, secret_hash, stream_path,
+                  recording_private_key, unlock_expression
                 )
-                VALUES (%s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 RETURNING {PUBLISHER_COLUMNS}
                 """,
                 (
@@ -265,6 +277,7 @@ async def create_publisher(
                     secret_hash,
                     stream_path,
                     recording_private_key,
+                    unlock_expression,
                 ),
             )
             row = await cur.fetchone()
@@ -283,6 +296,8 @@ async def patch_publisher(
     fields: list[str] = []
     values: list[Any] = []
     noise_changed = False
+    unlock_changed = False
+    unlock_value = ""
 
     if body.label is not None:
         fields.append("label = %s")
@@ -294,6 +309,18 @@ async def patch_publisher(
         fields.append("noise_reduction = %s")
         values.append(bool(body.noiseReduction))
         noise_changed = True
+    if body.unlockExpression is not None:
+        unlock_value = re.sub(r"\s+", "", body.unlockExpression.strip())[:64]
+        if not unlock_value:
+            raise HTTPException(status_code=400, detail="عبارت قفل خالی است")
+        if not re.fullmatch(r"[0-9+\-*/.]+", unlock_value):
+            raise HTTPException(
+                status_code=400,
+                detail="عبارت قفل فقط رقم و + - * / باشد",
+            )
+        fields.append("unlock_expression = %s")
+        values.append(unlock_value)
+        unlock_changed = True
 
     if not fields:
         raise HTTPException(status_code=400, detail="تغییری نیست")
@@ -322,6 +349,10 @@ async def patch_publisher(
     if noise_changed:
         await hub.push_noise_reduction(
             publisher_id, bool(row.get("noise_reduction", True))
+        )
+    if unlock_changed:
+        await hub.push_unlock_expression(
+            publisher_id, (row.get("unlock_expression") or "").strip()
         )
     return {"publisher": public_publisher(row)}
 

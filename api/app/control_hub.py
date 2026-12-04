@@ -91,5 +91,16 @@ class ControlHub:
             },
         )
 
+    async def push_unlock_expression(
+        self, publisher_id: str, expression: str
+    ) -> bool:
+        return await self.send_json(
+            publisher_id,
+            {
+                "type": "unlock_expression",
+                "expression": expression,
+            },
+        )
+
 
 hub = ControlHub()

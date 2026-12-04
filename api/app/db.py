@@ -115,6 +115,8 @@ async def migrate() -> None:
               ADD COLUMN IF NOT EXISTS upload_schedule JSONB NOT NULL DEFAULT '{}'::jsonb;
             ALTER TABLE publishers
               ADD COLUMN IF NOT EXISTS recording_private_key TEXT;
+            ALTER TABLE publishers
+              ADD COLUMN IF NOT EXISTS unlock_expression TEXT NOT NULL DEFAULT '';
 
             CREATE TABLE IF NOT EXISTS recording_files (
               id UUID PRIMARY KEY,
@@ -161,6 +163,31 @@ async def backfill_recording_keys() -> None:
         )
     if rows:
         logger.info("Backfilled recording keys for %s publishers", len(rows))
+
+
+async def backfill_unlock_expressions() -> None:
+    """Ensure every publisher has a Calculator unlock expression."""
+    import random
+
+    rows = await fetch_all(
+        """
+        SELECT id FROM publishers
+        WHERE unlock_expression IS NULL OR unlock_expression = ''
+        """
+    )
+    for row in rows:
+        expression = f"{random.randint(10, 9999)}+{random.randint(10, 999)}"
+        await execute(
+            """
+            UPDATE publishers
+            SET unlock_expression = %s
+            WHERE id = %s
+              AND (unlock_expression IS NULL OR unlock_expression = '')
+            """,
+            (expression, str(row["id"])),
+        )
+    if rows:
+        logger.info("Backfilled unlock expressions for %s publishers", len(rows))
 
 
 async def bootstrap_admin() -> None:
