@@ -23,7 +23,8 @@ from app.publisher_inputs import (
     rollup_mode,
     selected_inputs_json,
 )
-from app.recordings_store import extract_zip_m4a
+from app.recording_crypto import generate_private_b64, public_b64_from_private
+from app.recordings_store import delete_file, extract_zip_m4a, manifest_filename
 from app.schedules import parse_recording_schedule, parse_upload_schedule
 
 router = APIRouter(tags=["device"])
@@ -166,6 +167,38 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
             ensure_ascii=False,
         )
     )
+    public_key = await ensure_recording_public_key(publisher_id)
+    await ws.send_text(
+        json.dumps(
+            {"type": "recording_key", "publicKey": public_key},
+            ensure_ascii=False,
+        )
+    )
+
+
+async def ensure_recording_public_key(publisher_id: str) -> str:
+    row = await db.fetch_one(
+        "SELECT recording_private_key FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    private = (row or {}).get("recording_private_key") if row else None
+    if not private:
+        private = generate_private_b64()
+        await db.execute(
+            """
+            UPDATE publishers
+            SET recording_private_key = %s
+            WHERE id = %s
+              AND (recording_private_key IS NULL OR recording_private_key = '')
+            """,
+            (private, publisher_id),
+        )
+        row = await db.fetch_one(
+            "SELECT recording_private_key FROM publishers WHERE id = %s",
+            (publisher_id,),
+        )
+        private = (row or {}).get("recording_private_key") or private
+    return public_b64_from_private(str(private))
 
 
 @router.websocket("/api/device/ws")
@@ -379,7 +412,7 @@ async def device_files_manifest(
     from_date = sync_from or upload.get("syncFromDate")
     rows = await db.fetch_all(
         """
-        SELECT filename, size_bytes, sha256, uploaded_at
+        SELECT filename, rel_path, size_bytes, sha256, uploaded_at, encrypted
         FROM recording_files
         WHERE publisher_id = %s
           AND (%s::date IS NULL OR COALESCE(started_at::date, uploaded_at::date) >= %s::date)
@@ -390,7 +423,9 @@ async def device_files_manifest(
     return {
         "files": [
             {
-                "filename": r["filename"],
+                "filename": manifest_filename(
+                    r["filename"], r["rel_path"], bool(r.get("encrypted"))
+                ),
                 "sizeBytes": int(r["size_bytes"] or 0),
                 "sha256": r.get("sha256"),
                 "uploadedAt": r.get("uploaded_at"),
@@ -432,20 +467,28 @@ async def device_files_upload(
         saved: list[dict[str, Any]] = []
         for item in stored_meta:
             file_id = str(uuid.uuid4())
+            previous = await db.fetch_one(
+                """
+                SELECT rel_path FROM recording_files
+                WHERE publisher_id = %s AND filename = %s
+                """,
+                (publisher_id, item["filename"]),
+            )
             row = await db.fetch_one(
                 """
                 INSERT INTO recording_files (
                   id, publisher_id, filename, rel_path, size_bytes, sha256,
-                  started_at, ended_at, uploaded_at
+                  started_at, ended_at, uploaded_at, encrypted
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s)
                 ON CONFLICT (publisher_id, filename) DO UPDATE
                   SET rel_path = EXCLUDED.rel_path,
                       size_bytes = EXCLUDED.size_bytes,
                       sha256 = EXCLUDED.sha256,
                       started_at = EXCLUDED.started_at,
                       ended_at = EXCLUDED.ended_at,
-                      uploaded_at = NOW()
+                      uploaded_at = NOW(),
+                      encrypted = EXCLUDED.encrypted
                 RETURNING id, filename, size_bytes, uploaded_at, started_at, ended_at
                 """,
                 (
@@ -457,8 +500,12 @@ async def device_files_upload(
                     item["sha256"],
                     item["started_at"],
                     item["ended_at"],
+                    bool(item.get("encrypted")),
                 ),
             )
+            old_rel = previous.get("rel_path") if previous else None
+            if old_rel and old_rel != item["rel_path"]:
+                delete_file(old_rel)
             if row:
                 saved.append(
                     {

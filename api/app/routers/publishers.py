@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import tempfile
 import uuid
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 
@@ -18,6 +22,7 @@ from app.control_hub import hub
 from app.device_state import device_state
 from app.mediamtx import list_paths, path_online_map
 from app.password import hash_password
+from app.recording_crypto import generate_private_b64, open_sae
 from app.publisher_inputs import (
     MAX_INPUTS,
     clamp_gain,
@@ -241,16 +246,26 @@ async def create_publisher(
     secret = generate_secret(32)
     secret_hash = hash_password(secret)
     label_text = (body.label or "").strip()[:120]
+    recording_private_key = generate_private_b64()
 
     try:
         async with db.connection() as conn:
             cur = await conn.execute(
                 f"""
-                INSERT INTO publishers (id, username, label, secret_hash, stream_path)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO publishers (
+                  id, username, label, secret_hash, stream_path, recording_private_key
+                )
+                VALUES (%s, %s, %s, %s, %s, %s)
                 RETURNING {PUBLISHER_COLUMNS}
                 """,
-                (pub_id, clean_user, label_text, secret_hash, stream_path),
+                (
+                    pub_id,
+                    clean_user,
+                    label_text,
+                    secret_hash,
+                    stream_path,
+                    recording_private_key,
+                ),
             )
             row = await cur.fetchone()
     except UniqueViolation:
@@ -588,7 +603,7 @@ async def list_publisher_files(
         raise HTTPException(status_code=404, detail="پیدا نشد")
     rows = await db.fetch_all(
         """
-        SELECT id, filename, size_bytes, sha256, started_at, ended_at, uploaded_at
+        SELECT id, filename, size_bytes, sha256, started_at, ended_at, uploaded_at, encrypted
         FROM recording_files
         WHERE publisher_id = %s
         ORDER BY COALESCE(started_at, uploaded_at) DESC, filename DESC
@@ -605,23 +620,60 @@ async def list_publisher_files(
                 "startedAt": r.get("started_at"),
                 "endedAt": r.get("ended_at"),
                 "uploadedAt": r.get("uploaded_at"),
+                "encrypted": bool(r.get("encrypted")),
             }
             for r in rows
         ]
     }
 
 
+@router.get("/api/files")
+async def list_recording_library(_admin: dict = Depends(require_admin)):
+    rows = await db.fetch_all(
+        """
+        SELECT p.id, p.username, p.label,
+               COUNT(f.id) AS file_count,
+               COALESCE(SUM(f.size_bytes), 0) AS total_bytes
+        FROM publishers p
+        LEFT JOIN recording_files f ON f.publisher_id = p.id
+        GROUP BY p.id, p.username, p.label
+        ORDER BY LOWER(COALESCE(NULLIF(p.label, ''), p.username))
+        """
+    )
+    return {
+        "publishers": [
+            {
+                "id": str(r["id"]),
+                "username": r["username"],
+                "label": r["label"] or "",
+                "fileCount": int(r["file_count"] or 0),
+                "totalBytes": int(r["total_bytes"] or 0),
+            }
+            for r in rows
+        ]
+    }
+
+
+def _unlink_quiet(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
 @router.get("/api/publishers/{publisher_id}/files/{file_id}/download")
 async def download_publisher_file(
     publisher_id: str,
     file_id: str,
+    play: bool = Query(default=False),
     _admin: dict = Depends(require_admin),
 ):
     row = await db.fetch_one(
         """
-        SELECT id, filename, rel_path
-        FROM recording_files
-        WHERE id = %s AND publisher_id = %s
+        SELECT f.id, f.filename, f.rel_path, f.encrypted, p.recording_private_key
+        FROM recording_files f
+        JOIN publishers p ON p.id = f.publisher_id
+        WHERE f.id = %s AND f.publisher_id = %s
         """,
         (file_id, publisher_id),
     )
@@ -633,10 +685,39 @@ async def download_publisher_file(
         raise HTTPException(status_code=400, detail=str(err)) from err
     if not path.is_file():
         raise HTTPException(status_code=404, detail="فایل روی دیسک نیست")
+
+    disposition = "inline" if play else "attachment"
+    download_name = row["filename"]
+    if not str(download_name).lower().endswith(".m4a"):
+        download_name = f"{download_name}.m4a"
+
+    if not row.get("encrypted"):
+        return FileResponse(
+            path,
+            media_type="audio/mp4",
+            filename=download_name,
+            content_disposition_type=disposition,
+        )
+
+    private = row.get("recording_private_key")
+    if not private:
+        raise HTTPException(status_code=500, detail="کلید رمزگشایی این دستگاه موجود نیست")
+    try:
+        plain = open_sae(str(private), path.read_bytes())
+    except ValueError as err:
+        raise HTTPException(status_code=500, detail="رمزگشایی فایل ممکن نشد") from err
+
+    fd, tmp_name = tempfile.mkstemp(prefix="sa-play-", suffix=".m4a")
+    try:
+        os.write(fd, plain)
+    finally:
+        os.close(fd)
     return FileResponse(
-        path,
+        Path(tmp_name),
         media_type="audio/mp4",
-        filename=row["filename"],
+        filename=download_name,
+        content_disposition_type=disposition,
+        background=BackgroundTask(_unlink_quiet, tmp_name),
     )
 
 

@@ -113,6 +113,8 @@ async def migrate() -> None:
               ADD COLUMN IF NOT EXISTS recording_schedule JSONB NOT NULL DEFAULT '{}'::jsonb;
             ALTER TABLE publishers
               ADD COLUMN IF NOT EXISTS upload_schedule JSONB NOT NULL DEFAULT '{}'::jsonb;
+            ALTER TABLE publishers
+              ADD COLUMN IF NOT EXISTS recording_private_key TEXT;
 
             CREATE TABLE IF NOT EXISTS recording_files (
               id UUID PRIMARY KEY,
@@ -129,9 +131,36 @@ async def migrate() -> None:
 
             CREATE INDEX IF NOT EXISTS recording_files_publisher_idx
               ON recording_files (publisher_id, uploaded_at DESC);
+
+            ALTER TABLE recording_files
+              ADD COLUMN IF NOT EXISTS encrypted BOOLEAN NOT NULL DEFAULT FALSE;
             """
         )
     logger.info("Migrations applied")
+
+
+async def backfill_recording_keys() -> None:
+    """One X25519 private key per publisher. Never returned to the phone or admin JSON."""
+    from app.recording_crypto import generate_private_b64
+
+    rows = await fetch_all(
+        """
+        SELECT id FROM publishers
+        WHERE recording_private_key IS NULL OR recording_private_key = ''
+        """
+    )
+    for row in rows:
+        await execute(
+            """
+            UPDATE publishers
+            SET recording_private_key = %s
+            WHERE id = %s
+              AND (recording_private_key IS NULL OR recording_private_key = '')
+            """,
+            (generate_private_b64(), str(row["id"])),
+        )
+    if rows:
+        logger.info("Backfilled recording keys for %s publishers", len(rows))
 
 
 async def bootstrap_admin() -> None:

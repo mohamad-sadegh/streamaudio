@@ -100,8 +100,9 @@ export const Publishers = {
       body,
     }),
   listFiles: (id) => api(`/api/publishers/${id}/files`),
-  downloadFileUrl: (id, fileId) =>
-    `/api/publishers/${id}/files/${fileId}/download`,
+  listLibrary: () => api("/api/files"),
+  downloadFileUrl: (id, fileId, play = false) =>
+    `/api/publishers/${id}/files/${fileId}/download${play ? "?play=1" : ""}`,
   deleteFile: (id, fileId) =>
     api(`/api/publishers/${id}/files/${fileId}`, { method: "DELETE" }),
 };

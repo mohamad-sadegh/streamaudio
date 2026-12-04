@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Publishers } from "../api.js";
+import FileManager from "../components/FileManager.jsx";
 import NetworkPlot from "../components/NetworkPlot.jsx";
 import ScheduleSetupModal from "../components/ScheduleSetupModal.jsx";
 import SlotListenPanel from "../components/SlotListenPanel.jsx";
-import { formatDateTime as formatWhen } from "../formatDate.js";
 
 const MODE_LABELS = {
   idle: "آماده",
@@ -26,13 +26,6 @@ function modeLabel(mode) {
 
 function isStreamingMode(mode) {
   return mode === "streaming" || mode === "both";
-}
-
-function formatBytes(n) {
-  const v = Number(n) || 0;
-  if (v < 1024) return `${v} B`;
-  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
-  return `${(v / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function scheduleSummary(publisher) {
@@ -57,18 +50,10 @@ export default function PublisherManagePage() {
   const [draftDeviceIds, setDraftDeviceIds] = useState([]);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [opsTab, setOpsTab] = useState("live");
-  const [files, setFiles] = useState([]);
-  const [filesError, setFilesError] = useState("");
-  const [filesBusy, setFilesBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     const data = await Publishers.get(id);
     setPublisher(data.publisher);
-  }, [id]);
-
-  const refreshFiles = useCallback(async () => {
-    const data = await Publishers.listFiles(id);
-    setFiles(data.files || []);
   }, [id]);
 
   useEffect(() => {
@@ -80,15 +65,6 @@ export default function PublisherManagePage() {
     }, 1000);
     return () => clearInterval(t);
   }, [refresh, scheduleOpen]);
-
-  useEffect(() => {
-    if (opsTab !== "files") return;
-    refreshFiles().catch((err) => setFilesError(err.message));
-    const t = setInterval(() => {
-      refreshFiles().catch(() => {});
-    }, 5000);
-    return () => clearInterval(t);
-  }, [opsTab, refreshFiles]);
 
   useEffect(() => {
     if (!publisher) return;
@@ -232,20 +208,6 @@ export default function PublisherManagePage() {
       setError(err.message);
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function removeFile(fileId) {
-    if (!confirm("این فایل حذف شود؟")) return;
-    setFilesBusy(true);
-    setFilesError("");
-    try {
-      await Publishers.deleteFile(id, fileId);
-      await refreshFiles();
-    } catch (err) {
-      setFilesError(err.message);
-    } finally {
-      setFilesBusy(false);
     }
   }
 
@@ -585,75 +547,7 @@ export default function PublisherManagePage() {
 
         {opsTab === "files" ? (
           <div className="manage-section">
-            <div className="manage-section-head">
-              <div>
-                <h2>فایل‌های آپلود‌شده</h2>
-                <p className="muted small">
-                  فایل‌های همگام‌شده از گوشی را دانلود یا حذف کنید.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="ghost"
-                disabled={filesBusy}
-                onClick={() =>
-                  refreshFiles().catch((err) => setFilesError(err.message))
-                }
-              >
-                نوسازی
-              </button>
-            </div>
-            {filesError ? <p className="error">{filesError}</p> : null}
-            {files.length === 0 ? (
-              <div className="manage-empty-inline">
-                <p className="muted">هنوز فایلی آپلود نشده است.</p>
-              </div>
-            ) : (
-              <div className="table-wrap">
-                <table className="overview-table manage-files-table">
-                  <thead>
-                    <tr>
-                      <th>نام فایل</th>
-                      <th>حجم</th>
-                      <th>بازه</th>
-                      <th>آپلود</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {files.map((f) => (
-                      <tr key={f.id}>
-                        <td className="mono small">{f.filename}</td>
-                        <td>{formatBytes(f.sizeBytes)}</td>
-                        <td className="small muted">
-                          {formatWhen(f.startedAt)} → {formatWhen(f.endedAt)}
-                        </td>
-                        <td className="small muted">{formatWhen(f.uploadedAt)}</td>
-                        <td>
-                          <div className="row-actions">
-                            <a
-                              className="button ghost"
-                              href={Publishers.downloadFileUrl(id, f.id)}
-                              download={f.filename}
-                            >
-                              دانلود
-                            </a>
-                            <button
-                              type="button"
-                              className="danger"
-                              disabled={filesBusy}
-                              onClick={() => removeFile(f.id)}
-                            >
-                              حذف
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <FileManager publisherId={id} />
           </div>
         ) : null}
 

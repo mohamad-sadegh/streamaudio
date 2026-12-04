@@ -39,6 +39,7 @@ async def lifespan(_app: FastAPI):
         await db.init_pool()
         await db.wait_for_db()
         await db.migrate()
+        await db.backfill_recording_keys()
         await db.bootstrap_admin()
         _ready = True
         logger.info("API ready")

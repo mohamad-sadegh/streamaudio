@@ -2344,3 +2344,157 @@ audio {
     grid-template-columns: 1fr;
   }
 }
+
+.fm {
+  display: grid;
+  gap: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.fm-hint {
+  margin: 0;
+  padding: 0.85rem 0.95rem 0;
+}
+
+.fm-toolbar,
+.fm-actions,
+.fm-player {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 0.9rem;
+  flex-wrap: wrap;
+}
+
+.fm-toolbar {
+  border-bottom: 1px solid var(--line);
+}
+
+.fm-crumb {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1;
+  min-width: 12rem;
+  flex-wrap: wrap;
+}
+
+.fm-crumb button,
+.fm-crumb .current {
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  padding: 0.2rem 0.15rem;
+  font-weight: 650;
+}
+
+.fm-crumb button:hover {
+  color: var(--accent-2);
+}
+
+.fm-sep {
+  color: var(--muted);
+}
+
+.fm-search {
+  width: min(220px, 100%);
+  padding: 0.45rem 0.7rem;
+}
+
+.fm-actions {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-bottom: 1px solid var(--line);
+}
+
+.fm-list {
+  min-height: 12rem;
+  display: grid;
+  align-content: start;
+}
+
+.fm-empty {
+  margin: 0;
+  padding: 1.4rem 1rem;
+}
+
+.fm-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  text-align: start;
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0.7rem 0.95rem;
+  font-weight: 500;
+}
+
+.fm-row.file {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  cursor: pointer;
+}
+
+.fm-row:hover,
+.fm-row.selected {
+  background: var(--row-bg);
+}
+
+.fm-row input {
+  width: 1rem;
+  height: 1rem;
+  padding: 0;
+}
+
+.fm-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fm-sub {
+  display: block;
+  margin-top: 0.15rem;
+}
+
+.fm-meta {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.fm-icon {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.fm-icon.folder {
+  color: #d4a017;
+}
+
+.fm-icon.audio {
+  color: var(--accent-2);
+}
+
+.fm-player {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 0.55rem;
+}
+
+.fm-player-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.fm-player audio {
+  display: block;
+  width: 100%;
+}

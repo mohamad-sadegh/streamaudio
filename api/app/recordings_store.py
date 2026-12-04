@@ -38,9 +38,27 @@ def safe_filename(name: str) -> str | None:
     base = Path(name).name.strip()
     if not base or ".." in base or not SAFE_NAME_RE.match(base):
         return None
-    if not base.lower().endswith(".m4a"):
-        return None
-    return base
+    lower = base.lower()
+    if lower.endswith(".m4a.sae") or lower.endswith(".m4a"):
+        return base
+    return None
+
+
+def is_sealed_name(name: str) -> bool:
+    return name.lower().endswith(".m4a.sae")
+
+
+def logical_m4a_name(stored_name: str) -> str:
+    if is_sealed_name(stored_name):
+        return stored_name[: -len(".sae")]
+    return stored_name
+
+
+def manifest_filename(filename: str, rel_path: str, encrypted: bool) -> str:
+    """Name the phone uses locally so upload sync can skip files already stored."""
+    if encrypted:
+        return Path(rel_path).name
+    return filename
 
 
 def parse_segment_times(filename: str) -> tuple[datetime | None, datetime | None]:
@@ -72,22 +90,28 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def store_m4a_bytes(
+def store_recording_bytes(
     publisher_id: str, filename: str, data: bytes
 ) -> dict[str, Any]:
     safe = safe_filename(filename)
     if safe is None:
         raise ValueError(f"نام فایل نامعتبر: {filename}")
+    encrypted = is_sealed_name(safe)
+    if encrypted and (len(data) < 64 or not data.startswith(b"SAE1")):
+        raise ValueError(f"فایل رمزشده نامعتبر است: {safe}")
+    logical = logical_m4a_name(safe)
     dest = publisher_dir(publisher_id) / safe
     dest.write_bytes(data)
-    started, ended = parse_segment_times(safe)
+    started, ended = parse_segment_times(logical)
     return {
-        "filename": safe,
+        "filename": logical,
+        "stored_name": safe,
         "rel_path": f"{publisher_id}/{safe}",
         "size_bytes": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
         "started_at": started,
         "ended_at": ended,
+        "encrypted": encrypted,
         "abs_path": dest,
     }
 
@@ -106,7 +130,7 @@ def extract_zip_m4a(publisher_id: str, zip_path: Path) -> list[dict[str, Any]]:
             if info.file_size > 500 * 1024 * 1024:
                 raise ValueError(f"فایل خیلی بزرگ است: {safe}")
             data = zf.read(info)
-            stored.append(store_m4a_bytes(publisher_id, safe, data))
+            stored.append(store_recording_bytes(publisher_id, safe, data))
     return stored
 
 
