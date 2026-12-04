@@ -1770,12 +1770,46 @@ html[dir="rtl"] .switch.on .switch-track::after {
   color: var(--muted);
 }
 
-/* Force LTR Gregorian chrome for schedule date/time fields under lang=fa. */
-.gregorian-input {
+/* Schedule wall-clock inputs (Tehran times, LTR digits). */
+.tehran-time-input {
   direction: ltr;
   text-align: left;
   font-variant-numeric: tabular-nums;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.jalali-datepicker-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.jalali-datepicker {
+  width: 100%;
+}
+
+.jalali-datepicker .rmdp-container {
+  width: 100%;
+}
+
+.jalali-input {
+  width: 100%;
+  box-sizing: border-box;
+  direction: rtl;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg0);
+  color: var(--text);
+}
+
+.jalali-required-mirror {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }
 
 .ops-tabs {

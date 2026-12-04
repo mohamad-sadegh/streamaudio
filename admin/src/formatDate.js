@@ -1,8 +1,7 @@
-/** Absolute timestamps: Gregorian calendar, Latin digits, UTC (not Tehran/Jalali). */
-const ABSOLUTE = {
-  calendar: "gregory",
-  timeZone: "UTC",
-  numberingSystem: "latn",
+/** Display timestamps in Asia/Tehran with Jalali (Persian) calendar. */
+const TEHRAN_JALALI = {
+  calendar: "persian",
+  timeZone: "Asia/Tehran",
 };
 
 function parseDate(value) {
@@ -11,30 +10,40 @@ function parseDate(value) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** Full date+time in Gregorian UTC. */
+/** Full date+time — Jalali calendar, Tehran time. */
 export function formatDateTime(value) {
   const d = parseDate(value);
   if (!d) return value ? String(value) : "—";
   try {
-    return `${d.toLocaleString("en-GB", ABSOLUTE)} UTC`;
+    return d.toLocaleString("fa-IR", TEHRAN_JALALI);
   } catch {
     return String(value);
   }
 }
 
-/** Time only in Gregorian UTC. */
+/** Time only — Tehran time. */
 export function formatTime(value) {
   const d = parseDate(value);
   if (!d) return "—";
   try {
-    return `${d.toLocaleTimeString("en-GB", {
-      ...ABSOLUTE,
+    return d.toLocaleTimeString("fa-IR", {
+      timeZone: "Asia/Tehran",
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
       hour12: false,
-    })} UTC`;
+    });
   } catch {
     return "—";
   }
+}
+
+/** Today's calendar date in Tehran as Gregorian ISO (YYYY-MM-DD) for API storage. */
+export function todayTehranIso() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }

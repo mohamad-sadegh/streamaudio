@@ -4,11 +4,20 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+TEHRAN = ZoneInfo("Asia/Tehran")
+
+
+def tehran_today_iso() -> str:
+    """Gregorian ISO date for 'today' in Asia/Tehran (synced with panel/phone)."""
+    return datetime.now(TEHRAN).date().isoformat()
+
 
 DEFAULT_RECORDING_SCHEDULE: dict[str, Any] = {
     "enabled": False,
@@ -20,7 +29,7 @@ DEFAULT_RECORDING_SCHEDULE: dict[str, Any] = {
 DEFAULT_UPLOAD_SCHEDULE: dict[str, Any] = {
     "enabled": False,
     "uploadTime": "00:00",
-    "syncFromDate": date.today().isoformat(),
+    "syncFromDate": tehran_today_iso(),
 }
 
 
@@ -82,7 +91,7 @@ def parse_upload_schedule(raw: Any) -> dict[str, Any]:
     upload_time = (
         _valid_time(data.get("uploadTime")) or DEFAULT_UPLOAD_SCHEDULE["uploadTime"]
     )
-    sync_from = _valid_date(data.get("syncFromDate")) or date.today().isoformat()
+    sync_from = _valid_date(data.get("syncFromDate")) or tehran_today_iso()
     return {
         "enabled": bool(data.get("enabled", False)),
         "uploadTime": upload_time,

@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Publishers } from "../api.js";
-import GregorianDateInput from "./GregorianDateInput.jsx";
-
-function todayIso() {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
+import { todayTehranIso } from "../formatDate.js";
+import JalaliDateInput from "./JalaliDateInput.jsx";
 
 function fromPublisher(publisher) {
   const rs = publisher?.recordingSchedule || {};
@@ -22,13 +16,14 @@ function fromPublisher(publisher) {
     upload: {
       enabled: Boolean(us.enabled),
       uploadTime: us.uploadTime || "00:00",
-      syncFromDate: us.syncFromDate || todayIso(),
+      syncFromDate: us.syncFromDate || todayTehranIso(),
     },
   };
 }
 
 /**
  * 2-step modal: recording schedule → upload schedule.
+ * Wall-clock times are Asia/Tehran; sync date picked in Jalali, stored as Gregorian ISO.
  */
 export default function ScheduleSetupModal({
   open,
@@ -123,6 +118,7 @@ export default function ScheduleSetupModal({
             <p className="muted small">
               گام {step.toLocaleString("fa-IR")} از ۲ —{" "}
               {step === 1 ? "زمان‌بندی ضبط محلی" : "زمان‌بندی آپلود"}
+              {" · "}ساعت تهران
             </p>
           </div>
           <button
@@ -147,7 +143,7 @@ export default function ScheduleSetupModal({
         {step === 1 ? (
           <form className="schedule-form modal-body" onSubmit={saveRecord}>
             <p className="muted small">
-              در این بازه گوشی فایل‌های AAC (.m4a) می‌سازد و هر{" "}
+              در این بازه (به وقت تهران) گوشی فایل‌های AAC (.m4a) می‌سازد و هر{" "}
               {recordForm.splitMinutes || 30} دقیقه یک فایل جدا ذخیره می‌کند.
             </p>
             <label className={`switch ${recordForm.enabled ? "on" : ""}`}>
@@ -163,10 +159,10 @@ export default function ScheduleSetupModal({
             </label>
             <div className="schedule-grid">
               <label>
-                شروع روزانه
+                شروع روزانه (تهران)
                 <input
                   type="time"
-                  className="gregorian-input"
+                  className="tehran-time-input"
                   lang="en-GB"
                   dir="ltr"
                   required
@@ -177,10 +173,10 @@ export default function ScheduleSetupModal({
                 />
               </label>
               <label>
-                پایان روزانه
+                پایان روزانه (تهران)
                 <input
                   type="time"
-                  className="gregorian-input"
+                  className="tehran-time-input"
                   lang="en-GB"
                   dir="ltr"
                   required
@@ -219,8 +215,8 @@ export default function ScheduleSetupModal({
         ) : (
           <form className="schedule-form modal-body" onSubmit={saveUpload}>
             <p className="muted small">
-              هر روز در ساعت مشخص، فقط فایل‌های جدید از تاریخ همگام‌سازی (ZIP) به سرور
-              فرستاده می‌شوند.
+              هر روز در ساعت مشخص (تهران)، فقط فایل‌های جدید از تاریخ همگام‌سازی (ZIP) به
+              سرور فرستاده می‌شوند. تاریخ را از تقویم شمسی انتخاب کنید.
             </p>
             <label className={`switch ${uploadForm.enabled ? "on" : ""}`}>
               <input
@@ -235,10 +231,10 @@ export default function ScheduleSetupModal({
             </label>
             <div className="schedule-grid">
               <label>
-                ساعت آپلود روزانه
+                ساعت آپلود روزانه (تهران)
                 <input
                   type="time"
-                  className="gregorian-input"
+                  className="tehran-time-input"
                   lang="en-GB"
                   dir="ltr"
                   required
@@ -249,8 +245,8 @@ export default function ScheduleSetupModal({
                 />
               </label>
               <label>
-                همگام از تاریخ (YYYY-MM-DD)
-                <GregorianDateInput
+                همگام از تاریخ (شمسی)
+                <JalaliDateInput
                   required
                   value={uploadForm.syncFromDate}
                   onChange={(syncFromDate) =>
