@@ -188,6 +188,10 @@ export default function PublishersPage() {
                     ) : null}
                   </div>
                   <p className="mono muted small">{pub.streamPath}</p>
+                  <p className="mono small">
+                    قفل ماشین‌حساب:{" "}
+                    <strong dir="ltr">{pub.unlockExpression || "—"}</strong>
+                  </p>
                   {pub.deviceLastError ? (
                     <p className="error small">{pub.deviceLastError}</p>
                   ) : null}
