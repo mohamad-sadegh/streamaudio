@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Publishers } from "../api.js";
 import { todayTehranIso } from "../formatDate.js";
 import JalaliDateInput from "./JalaliDateInput.jsx";
+import TehranTimeInput from "./TehranTimeInput.jsx";
 
 function fromPublisher(publisher) {
   const rs = publisher?.recordingSchedule || {};
@@ -159,30 +160,22 @@ export default function ScheduleSetupModal({
             </label>
             <div className="schedule-grid">
               <label>
-                شروع روزانه (تهران)
-                <input
-                  type="time"
-                  className="tehran-time-input"
-                  lang="en-GB"
-                  dir="ltr"
+                شروع روزانه (تهران) — ۲۴ ساعته
+                <TehranTimeInput
                   required
                   value={recordForm.startTime}
-                  onChange={(e) =>
-                    setRecordForm((f) => ({ ...f, startTime: e.target.value }))
+                  onChange={(startTime) =>
+                    setRecordForm((f) => ({ ...f, startTime }))
                   }
                 />
               </label>
               <label>
-                پایان روزانه (تهران)
-                <input
-                  type="time"
-                  className="tehran-time-input"
-                  lang="en-GB"
-                  dir="ltr"
+                پایان روزانه (تهران) — ۲۴ ساعته
+                <TehranTimeInput
                   required
                   value={recordForm.endTime}
-                  onChange={(e) =>
-                    setRecordForm((f) => ({ ...f, endTime: e.target.value }))
+                  onChange={(endTime) =>
+                    setRecordForm((f) => ({ ...f, endTime }))
                   }
                 />
               </label>
@@ -231,16 +224,12 @@ export default function ScheduleSetupModal({
             </label>
             <div className="schedule-grid">
               <label>
-                ساعت آپلود روزانه (تهران)
-                <input
-                  type="time"
-                  className="tehran-time-input"
-                  lang="en-GB"
-                  dir="ltr"
+                ساعت آپلود روزانه (تهران) — ۲۴ ساعته
+                <TehranTimeInput
                   required
                   value={uploadForm.uploadTime}
-                  onChange={(e) =>
-                    setUploadForm((f) => ({ ...f, uploadTime: e.target.value }))
+                  onChange={(uploadTime) =>
+                    setUploadForm((f) => ({ ...f, uploadTime }))
                   }
                 />
               </label>
