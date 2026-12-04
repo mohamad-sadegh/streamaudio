@@ -327,12 +327,15 @@ export default function SlotListenPanel({
   return (
     <div className={`slot-listen ${live ? "hot" : ""}`}>
       <div className="slot-listen-head">
-        <strong>
-          گوش دادن · اسلات {slot}
-          {label ? ` · ${label}` : ""}
-        </strong>
+        <strong>گوش دادن</strong>
         <span className={`live-pill ${live ? "hot" : ""}`}>
-          {live ? "زنده" : "آماده"}
+          {status === "connecting"
+            ? "اتصال…"
+            : live
+              ? "در حال پخش"
+              : active
+                ? "آماده"
+                : "استریم خاموش"}
         </span>
       </div>
       <AudioVisualizer
@@ -373,7 +376,13 @@ export default function SlotListenPanel({
       </div>
       <div className="slot-listen-actions">
         {!wantListen ? (
-          <button type="button" className="ghost" onClick={startListening} disabled={!active}>
+          <button
+            type="button"
+            className="ghost"
+            onClick={startListening}
+            disabled={!active}
+            title={!active ? "ابتدا استریم را شروع کنید" : undefined}
+          >
             شروع گوش دادن
           </button>
         ) : (
