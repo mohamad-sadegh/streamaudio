@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Publishers } from "../api.js";
+import GregorianDateInput from "./GregorianDateInput.jsx";
 
 function todayIso() {
   const d = new Date();
@@ -165,6 +166,9 @@ export default function ScheduleSetupModal({
                 شروع روزانه
                 <input
                   type="time"
+                  className="gregorian-input"
+                  lang="en-GB"
+                  dir="ltr"
                   required
                   value={recordForm.startTime}
                   onChange={(e) =>
@@ -176,6 +180,9 @@ export default function ScheduleSetupModal({
                 پایان روزانه
                 <input
                   type="time"
+                  className="gregorian-input"
+                  lang="en-GB"
+                  dir="ltr"
                   required
                   value={recordForm.endTime}
                   onChange={(e) =>
@@ -231,6 +238,9 @@ export default function ScheduleSetupModal({
                 ساعت آپلود روزانه
                 <input
                   type="time"
+                  className="gregorian-input"
+                  lang="en-GB"
+                  dir="ltr"
                   required
                   value={uploadForm.uploadTime}
                   onChange={(e) =>
@@ -239,16 +249,12 @@ export default function ScheduleSetupModal({
                 />
               </label>
               <label>
-                همگام از تاریخ
-                <input
-                  type="date"
+                همگام از تاریخ (YYYY-MM-DD)
+                <GregorianDateInput
                   required
                   value={uploadForm.syncFromDate}
-                  onChange={(e) =>
-                    setUploadForm((f) => ({
-                      ...f,
-                      syncFromDate: e.target.value,
-                    }))
+                  onChange={(syncFromDate) =>
+                    setUploadForm((f) => ({ ...f, syncFromDate }))
                   }
                 />
               </label>
