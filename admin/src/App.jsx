@@ -10,6 +10,7 @@ import UsersPage from "./pages/UsersPage.jsx";
 import RolesPage from "./pages/RolesPage.jsx";
 import ListenPage from "./pages/ListenPage.jsx";
 import FilesPage from "./pages/FilesPage.jsx";
+import SttPage from "./pages/SttPage.jsx";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="/" element={<OverviewPage />} />
         <Route path="/publishers" element={<PublishersPage />} />
         <Route path="/files" element={<FilesPage />} />
+        <Route path="/stt" element={<SttPage />} />
         <Route path="/publishers/:id" element={<PublisherManagePage />} />
         <Route path="/users" element={<UsersPage user={user} />} />
         <Route path="/roles" element={<RolesPage />} />

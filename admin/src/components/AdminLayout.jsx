@@ -6,6 +6,7 @@ import ThemeToggle from "./ThemeToggle.jsx";
 const NAV = [
   { to: "/", label: "نمای کلی", end: true },
   { to: "/publishers", label: "ناشران" },
+  { to: "/stt", label: "گفتار به متن" },
   { to: "/users", label: "کاربران" },
   { to: "/roles", label: "نقش‌ها" },
 ];

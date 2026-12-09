@@ -3,6 +3,19 @@ function csrfToken() {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
+function parseApiError(data, status) {
+  const detail = data?.detail;
+  const detailText = Array.isArray(detail)
+    ? detail.map((d) => d?.msg || d).join("، ")
+    : detail;
+  const err = new Error(
+    data?.error || detailText || `درخواست ناموفق بود (${status})`,
+  );
+  err.status = status;
+  err.data = data;
+  return err;
+}
+
 export async function api(path, options = {}) {
   const headers = {
     ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -32,16 +45,40 @@ export async function api(path, options = {}) {
   }
 
   if (!res.ok) {
-    const detail = data?.detail;
-    const detailText = Array.isArray(detail)
-      ? detail.map((d) => d?.msg || d).join("، ")
-      : detail;
-    const err = new Error(
-      data?.error || detailText || `درخواست ناموفق بود (${res.status})`,
-    );
-    err.status = res.status;
-    err.data = data;
-    throw err;
+    throw parseApiError(data, res.status);
+  }
+
+  return data;
+}
+
+/** Multipart upload (FormData). Do not set Content-Type — browser sets boundary. */
+export async function apiForm(path, formData, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const method = (options.method || "POST").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") {
+    headers["X-CSRF-Token"] = csrfToken();
+  }
+
+  const res = await fetch(path, {
+    ...options,
+    method,
+    headers,
+    credentials: "include",
+    body: formData,
+  });
+
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { error: text };
+    }
+  }
+
+  if (!res.ok) {
+    throw parseApiError(data, res.status);
   }
 
   return data;
@@ -124,4 +161,28 @@ export const Users = {
 
 export const Roles = {
   list: () => api("/api/roles"),
+};
+
+export const Stt = {
+  status: () => api("/api/stt/status"),
+  list: (limit = 100) => api(`/api/stt/transcripts?limit=${limit}`),
+  remove: (id) => api(`/api/stt/transcripts/${id}`, { method: "DELETE" }),
+  transcribe: ({
+    blob,
+    filename,
+    source = "file",
+    persist = true,
+    durationMs,
+  }) => {
+    const form = new FormData();
+    const name = filename || (source === "mic" ? "mic.webm" : "audio.webm");
+    form.append("audio", blob, name);
+    form.append("source", source);
+    form.append("persist", persist ? "true" : "false");
+    if (filename) form.append("filename", filename);
+    if (durationMs != null && Number.isFinite(durationMs)) {
+      form.append("duration_ms", String(Math.round(durationMs)));
+    }
+    return apiForm("/api/stt/transcribe", form);
+  },
 };

@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     cookie_name: str = "sa_session"
     csrf_cookie_name: str = "sa_csrf"
 
+    # Local Persian STT (faster-whisper)
+    whisper_model: str = "medium"
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
+    whisper_cache_dir: str = "/data/whisper"
+    whisper_beam_size: int = 5
+    stt_max_upload_mb: int = 50
+
     @field_validator("jwt_secret", "postgres_user", "postgres_db")
     @classmethod
     def required_nonempty(cls, v: str) -> str:

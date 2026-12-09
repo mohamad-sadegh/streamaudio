@@ -141,6 +141,19 @@ async def migrate() -> None:
 
             ALTER TABLE recording_files
               ADD COLUMN IF NOT EXISTS encrypted BOOLEAN NOT NULL DEFAULT FALSE;
+
+            CREATE TABLE IF NOT EXISTS stt_transcripts (
+              id UUID PRIMARY KEY,
+              admin_id UUID REFERENCES admins(id) ON DELETE SET NULL,
+              text TEXT NOT NULL,
+              source TEXT NOT NULL DEFAULT 'file',
+              filename TEXT,
+              duration_ms INTEGER,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+
+            CREATE INDEX IF NOT EXISTS stt_transcripts_created_idx
+              ON stt_transcripts (created_at DESC);
             """
         )
     logger.info("Migrations applied")

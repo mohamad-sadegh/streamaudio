@@ -37,8 +37,15 @@ services:
       DOMAIN: ${DOMAIN}
       MEDIAMTX_API_URL: http://mediamtx:9997
       RECORDINGS_DIR: /data/recordings
+      WHISPER_MODEL: ${WHISPER_MODEL:-medium}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER_CACHE_DIR: /data/whisper
+      WHISPER_BEAM_SIZE: ${WHISPER_BEAM_SIZE:-5}
+      STT_MAX_UPLOAD_MB: ${STT_MAX_UPLOAD_MB:-50}
     volumes:
       - recordings_data:/data/recordings
+      - whisper_data:/data/whisper
     depends_on:
       postgres:
         condition: service_healthy
@@ -120,6 +127,7 @@ services:
 volumes:
   postgres_data:
   recordings_data:
+  whisper_data:
   caddy_data:
   caddy_config:
 

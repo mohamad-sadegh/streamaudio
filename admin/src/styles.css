@@ -2827,3 +2827,92 @@ audio {
   display: block;
   width: 100%;
 }
+
+/* Persian STT page */
+.stt-page {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.stt-controls {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.stt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.stt-hint {
+  margin: 0;
+}
+
+.stt-live-pill {
+  animation: stt-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes stt-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+
+.stt-live-panel .manage-section-head {
+  margin-bottom: 0.75rem;
+}
+
+.stt-live-text {
+  min-height: 7rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--input-bg);
+  line-height: 1.85;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 1.05rem;
+}
+
+.stt-live-text.is-empty {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.stt-history {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.stt-history-row {
+  display: grid;
+  gap: 0.65rem;
+  align-items: start;
+}
+
+.stt-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.stt-history-text {
+  margin: 0;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.stt-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
