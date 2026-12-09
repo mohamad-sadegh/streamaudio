@@ -110,6 +110,11 @@ async def migrate() -> None:
             ALTER TABLE publishers
               ADD COLUMN IF NOT EXISTS noise_reduction BOOLEAN NOT NULL DEFAULT TRUE;
             ALTER TABLE publishers
+              ADD COLUMN IF NOT EXISTS noise_filter_level INTEGER NOT NULL DEFAULT 70;
+            UPDATE publishers
+              SET noise_filter_level = 0
+              WHERE noise_reduction = FALSE AND noise_filter_level <> 0;
+            ALTER TABLE publishers
               ADD COLUMN IF NOT EXISTS recording_schedule JSONB NOT NULL DEFAULT '{}'::jsonb;
             ALTER TABLE publishers
               ADD COLUMN IF NOT EXISTS upload_schedule JSONB NOT NULL DEFAULT '{}'::jsonb;

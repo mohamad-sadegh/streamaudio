@@ -1157,6 +1157,53 @@ html[dir="rtl"] .switch.on .switch-track::after {
   cursor: wait;
 }
 
+.noise-regulator {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.85rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--row-bg);
+}
+
+.noise-regulator-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.noise-regulator-label {
+  font-weight: 600;
+}
+
+.noise-regulator-value {
+  font-size: 0.9rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.noise-regulator-slider {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.noise-regulator-slider:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.noise-regulator-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 .network-plot {
   border: 1px solid var(--line);
   border-radius: 14px;

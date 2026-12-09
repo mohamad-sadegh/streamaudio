@@ -166,11 +166,12 @@ export default function PublisherManagePage() {
     await saveInputs(draftDeviceIds, { promptSchedule: true });
   }
 
-  async function setNoiseReduction(enabled) {
+  async function setNoiseFilterLevel(level) {
+    const next = Math.max(0, Math.min(100, Number(level) || 0));
     setNoiseBusy(true);
     setError("");
     try {
-      const data = await Publishers.update(id, { noiseReduction: enabled });
+      const data = await Publishers.update(id, { noiseFilterLevel: next });
       setPublisher((prev) =>
         prev
           ? { ...prev, ...data.publisher, ...prevDetail(prev, data.publisher) }
@@ -181,6 +182,14 @@ export default function PublisherManagePage() {
     } finally {
       setNoiseBusy(false);
     }
+  }
+
+  function noiseFilterLabel(level) {
+    if (level <= 0) return "خاموش";
+    if (level < 30) return "ملایم";
+    if (level < 55) return "متوسط";
+    if (level < 80) return "قوی";
+    return "حداکثر";
   }
 
   async function saveUnlockExpression(e) {
@@ -596,22 +605,56 @@ export default function PublisherManagePage() {
                 <div>
                   <h2>صدا</h2>
                   <p className="muted small">
-                    فیلتر کاهش نویز روی استریم زنده. تغییر آن استریم فعال را از نو وصل
-                    می‌کند.
+                    فیلتر کاهش نویز با رگولاتور شدت روی استریم زنده. تغییر آن استریم
+                    فعال را از نو وصل می‌کند.
                   </p>
                 </div>
-                <label
-                  className={`switch ${publisher.noiseReduction !== false ? "on" : ""}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={publisher.noiseReduction !== false}
-                    disabled={noiseBusy}
-                    onChange={(e) => setNoiseReduction(e.target.checked)}
-                  />
-                  <span className="switch-track" aria-hidden="true" />
-                  <span className="switch-label">کاهش نویز</span>
-                </label>
+              </div>
+              <div className="noise-regulator">
+                <div className="noise-regulator-meta">
+                  <span className="noise-regulator-label">شدت فیلتر</span>
+                  <span className="noise-regulator-value" dir="ltr">
+                    {noiseFilterLabel(
+                      Number(publisher.noiseFilterLevel ?? (publisher.noiseReduction === false ? 0 : 70)),
+                    )}{" "}
+                    · {Number(publisher.noiseFilterLevel ?? (publisher.noiseReduction === false ? 0 : 70))}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  className="noise-regulator-slider"
+                  min={0}
+                  max={100}
+                  step={1}
+                  disabled={noiseBusy}
+                  value={Number(
+                    publisher.noiseFilterLevel ?? (publisher.noiseReduction === false ? 0 : 70),
+                  )}
+                  onChange={(e) =>
+                    setPublisher((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            noiseFilterLevel: Number(e.target.value),
+                            noiseReduction: Number(e.target.value) > 0,
+                          }
+                        : prev,
+                    )
+                  }
+                  onMouseUp={(e) => setNoiseFilterLevel(e.currentTarget.value)}
+                  onTouchEnd={(e) => setNoiseFilterLevel(e.currentTarget.value)}
+                  onKeyUp={(e) => {
+                    if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
+                      setNoiseFilterLevel(e.currentTarget.value);
+                    }
+                  }}
+                />
+                <div className="noise-regulator-scale" aria-hidden="true">
+                  <span>خاموش</span>
+                  <span>ملایم</span>
+                  <span>قوی</span>
+                  <span>حداکثر</span>
+                </div>
               </div>
             </div>
             <div className="manage-section unlock-secret-panel">

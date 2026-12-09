@@ -24,7 +24,12 @@ from app.publisher_inputs import (
     selected_inputs_json,
 )
 from app.recording_crypto import generate_private_b64, public_b64_from_private
-from app.recordings_store import delete_file, extract_zip_m4a, manifest_filename
+from app.recordings_store import (
+    delete_file,
+    extract_zip_m4a,
+    manifest_filename,
+    store_recording_bytes,
+)
 from app.schedules import parse_recording_schedule, parse_upload_schedule
 
 router = APIRouter(tags=["device"])
@@ -34,7 +39,7 @@ PUBLISHER_SELECT = """
     SELECT id, username, label, secret_hash, stream_path, enabled,
            desired_mode, actual_mode, device_connected,
            device_last_seen_at, device_last_error, selected_inputs,
-           available_inputs, noise_reduction,
+           available_inputs, noise_reduction, noise_filter_level,
            recording_schedule, upload_schedule,
            created_at, updated_at
     FROM publishers
@@ -44,7 +49,7 @@ PUBLISHER_RETURNING = """
     id, username, label, stream_path, enabled,
     desired_mode, actual_mode, device_connected,
     device_last_seen_at, device_last_error, selected_inputs,
-    available_inputs, noise_reduction,
+    available_inputs, noise_reduction, noise_filter_level,
     recording_schedule, upload_schedule,
     created_at, updated_at
 """
@@ -123,7 +128,7 @@ def _schedules_payload(row: dict[str, Any] | None) -> dict[str, Any]:
 async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
     row = await db.fetch_one(
         """
-        SELECT desired_mode, selected_inputs, noise_reduction,
+        SELECT desired_mode, selected_inputs, noise_reduction, noise_filter_level,
                recording_schedule, upload_schedule, unlock_expression
         FROM publishers WHERE id = %s
         """,
@@ -131,7 +136,13 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
     )
     mode = normalize_mode(row["desired_mode"] if row else None) or "idle"
     selected = parse_selected_inputs(row.get("selected_inputs") if row else None)
-    noise_reduction = bool(row.get("noise_reduction", True)) if row else True
+    if row and row.get("noise_filter_level") is not None:
+        try:
+            noise_filter_level = max(0, min(100, int(row.get("noise_filter_level"))))
+        except (TypeError, ValueError):
+            noise_filter_level = 70
+    else:
+        noise_filter_level = 70 if (bool(row.get("noise_reduction", True)) if row else True) else 0
     unlock_expression = (row.get("unlock_expression") or "").strip() if row else ""
     schedules = _schedules_payload(row)
     await ws.send_text(
@@ -155,7 +166,11 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
     )
     await ws.send_text(
         json.dumps(
-            {"type": "noise_reduction", "enabled": noise_reduction},
+            {
+                "type": "noise_filter",
+                "level": noise_filter_level,
+                "enabled": noise_filter_level > 0,
+            },
             ensure_ascii=False,
         )
     )
@@ -431,7 +446,8 @@ async def device_files_manifest(
     return {
         "files": [
             {
-                "filename": manifest_filename(
+                "filename": r["filename"],
+                "storedName": manifest_filename(
                     r["filename"], r["rel_path"], bool(r.get("encrypted"))
                 ),
                 "sizeBytes": int(r["size_bytes"] or 0),
@@ -451,11 +467,18 @@ async def device_files_upload(
 ):
     pub = await authenticate_publisher_http(authorization)
     publisher_id = str(pub["id"])
-    suffix = Path(file.filename or "upload.zip").suffix.lower() or ".zip"
-    if suffix not in {".zip"}:
-        raise HTTPException(status_code=400, detail="فقط فایل ZIP پذیرفته می‌شود")
+    original_name = Path(file.filename or "upload.bin").name
+    lower = original_name.lower()
+    is_zip = lower.endswith(".zip")
+    is_recording = lower.endswith(".m4a.sae") or lower.endswith(".m4a")
+    if not is_zip and not is_recording:
+        raise HTTPException(
+            status_code=400,
+            detail="فقط ZIP یا فایل ضبط (.m4a / .m4a.sae) پذیرفته می‌شود",
+        )
 
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
+    suffix = ".zip" if is_zip else (".m4a.sae" if lower.endswith(".m4a.sae") else ".m4a")
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         tmp_path = Path(tmp.name)
         while True:
             chunk = await file.read(1024 * 1024)
@@ -466,11 +489,23 @@ async def device_files_upload(
     stored_meta: list[dict[str, Any]] = []
     try:
         try:
-            stored_meta = extract_zip_m4a(publisher_id, tmp_path)
+            if is_zip:
+                stored_meta = extract_zip_m4a(publisher_id, tmp_path)
+            else:
+                data = tmp_path.read_bytes()
+                stored_meta = [
+                    store_recording_bytes(publisher_id, original_name, data)
+                ]
         except zipfile.BadZipFile as err:
             raise HTTPException(status_code=400, detail="ZIP نامعتبر است") from err
         except ValueError as err:
             raise HTTPException(status_code=400, detail=str(err)) from err
+
+        if not stored_meta:
+            raise HTTPException(
+                status_code=400,
+                detail="هیچ فایل ضبط معتبری در آپلود نبود",
+            )
 
         saved: list[dict[str, Any]] = []
         for item in stored_meta:
@@ -497,7 +532,8 @@ async def device_files_upload(
                       ended_at = EXCLUDED.ended_at,
                       uploaded_at = NOW(),
                       encrypted = EXCLUDED.encrypted
-                RETURNING id, filename, size_bytes, uploaded_at, started_at, ended_at
+                RETURNING id, filename, rel_path, size_bytes, uploaded_at,
+                          started_at, ended_at, encrypted
                 """,
                 (
                     file_id,
@@ -515,10 +551,16 @@ async def device_files_upload(
             if old_rel and old_rel != item["rel_path"]:
                 delete_file(old_rel)
             if row:
+                stored_name = manifest_filename(
+                    row["filename"],
+                    row["rel_path"],
+                    bool(row.get("encrypted")),
+                )
                 saved.append(
                     {
                         "id": str(row["id"]),
                         "filename": row["filename"],
+                        "storedName": stored_name,
                         "sizeBytes": int(row["size_bytes"] or 0),
                         "uploadedAt": row.get("uploaded_at"),
                         "startedAt": row.get("started_at"),

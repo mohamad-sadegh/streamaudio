@@ -70,10 +70,15 @@ class ControlHub:
             },
         )
 
-    async def push_noise_reduction(self, publisher_id: str, enabled: bool) -> bool:
+    async def push_noise_filter(self, publisher_id: str, level: int) -> bool:
+        level = max(0, min(100, int(level)))
         return await self.send_json(
             publisher_id,
-            {"type": "noise_reduction", "enabled": bool(enabled)},
+            {
+                "type": "noise_filter",
+                "level": level,
+                "enabled": level > 0,
+            },
         )
 
     async def push_schedules(

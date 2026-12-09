@@ -53,10 +53,25 @@ PUBLISHER_COLUMNS = """
     id, username, label, stream_path, enabled,
     desired_mode, actual_mode, device_connected,
     device_last_seen_at, device_last_error, selected_inputs,
-    available_inputs, noise_reduction,
+    available_inputs, noise_reduction, noise_filter_level,
     recording_schedule, upload_schedule, unlock_expression,
     created_at, updated_at
 """
+
+
+def clamp_noise_filter_level(value, default: int = 70) -> int:
+    try:
+        return max(0, min(100, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def noise_filter_level_from_row(row: dict) -> int:
+    if row is None:
+        return 70
+    if "noise_filter_level" in row and row.get("noise_filter_level") is not None:
+        return clamp_noise_filter_level(row.get("noise_filter_level"))
+    return 70 if bool(row.get("noise_reduction", True)) else 0
 
 
 def generate_unlock_expression() -> str:
@@ -75,6 +90,7 @@ class PatchPublisherBody(BaseModel):
     label: str | None = None
     enabled: bool | None = None
     noiseReduction: bool | None = None
+    noiseFilterLevel: int | None = None
     unlockExpression: str | None = None
 
 
@@ -152,7 +168,8 @@ def public_publisher(
         "deviceLastError": row.get("device_last_error"),
         "deviceLastSeenAt": row.get("device_last_seen_at"),
         "selectedInputs": selected,
-        "noiseReduction": bool(row.get("noise_reduction", True)),
+        "noiseFilterLevel": noise_filter_level_from_row(row),
+        "noiseReduction": noise_filter_level_from_row(row) > 0,
         "recordingSchedule": parse_recording_schedule(row.get("recording_schedule")),
         "uploadSchedule": parse_upload_schedule(row.get("upload_schedule")),
         "unlockExpression": (row.get("unlock_expression") or "").strip(),
@@ -305,7 +322,17 @@ async def patch_publisher(
     if body.enabled is not None:
         fields.append("enabled = %s")
         values.append(body.enabled)
-    if body.noiseReduction is not None:
+    if body.noiseFilterLevel is not None:
+        level = clamp_noise_filter_level(body.noiseFilterLevel)
+        fields.append("noise_filter_level = %s")
+        values.append(level)
+        fields.append("noise_reduction = %s")
+        values.append(level > 0)
+        noise_changed = True
+    elif body.noiseReduction is not None:
+        level = 70 if body.noiseReduction else 0
+        fields.append("noise_filter_level = %s")
+        values.append(level)
         fields.append("noise_reduction = %s")
         values.append(bool(body.noiseReduction))
         noise_changed = True
@@ -347,9 +374,7 @@ async def patch_publisher(
         if refreshed:
             row = refreshed
     if noise_changed:
-        await hub.push_noise_reduction(
-            publisher_id, bool(row.get("noise_reduction", True))
-        )
+        await hub.push_noise_filter(publisher_id, noise_filter_level_from_row(row))
     if unlock_changed:
         await hub.push_unlock_expression(
             publisher_id, (row.get("unlock_expression") or "").strip()
