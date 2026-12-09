@@ -218,17 +218,34 @@ export default function SttPage() {
     await chain;
   }
 
+  function micPolicyAllowed() {
+    try {
+      const policy = document.permissionsPolicy || document.featurePolicy;
+      if (policy?.allowsFeature) return policy.allowsFeature("microphone");
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
   function micErrorMessage(err) {
     const name = String(err?.name || "");
     const message = String(err?.message || err || "");
     const insecure =
       typeof window !== "undefined" && window.isSecureContext === false;
     const host = typeof window !== "undefined" ? window.location.host : "";
+    const policyOk = micPolicyAllowed();
 
     if (insecure || name === "SecurityError") {
       return (
         "میکروفون فقط روی HTTPS (یا localhost) کار می‌کند. " +
         "پنل را با آدرس امن دامنه باز کنید، نه با IP یا HTTP."
+      );
+    }
+    if (policyOk === false) {
+      return (
+        "سرور با هدر Permissions-Policy میکروفون را بسته است (microphone=()). " +
+        "در Caddy/nginx مقدار را به microphone=* تغییر دهید و پروکسی را reload کنید."
       );
     }
     if (name === "NotFoundError" || /not found|no device/i.test(message)) {
@@ -246,7 +263,7 @@ export default function SttPage() {
         "دسترسی میکروفون مسدود است. در نوار آدرس روی قفل/اطلاعات سایت بزنید و میکروفون را «اجازه» دهید، " +
         "سپس صفحه را یک‌بار رفرش کنید" +
         (host ? ` (سایت: ${host})` : "") +
-        ". در ویندوز: Settings → Privacy → Microphone را برای مرورگر روشن کنید."
+        ". اگر اجازه داده‌اید، هدر سرور را چک کنید: Permissions-Policy نباید microphone=() باشد."
       );
     }
     return message || "فعال‌سازی میکروفون ناموفق بود";
@@ -256,6 +273,10 @@ export default function SttPage() {
     setError("");
     if (typeof window !== "undefined" && window.isSecureContext === false) {
       setError(micErrorMessage({ name: "SecurityError" }));
+      return;
+    }
+    if (micPolicyAllowed() === false) {
+      setError(micErrorMessage({ name: "NotAllowedError" }));
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {

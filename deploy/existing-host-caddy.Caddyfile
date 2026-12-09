@@ -7,6 +7,10 @@
 {$DOMAIN} {
 	encode gzip
 
+	header {
+		Permissions-Policy "camera=(), geolocation=(), microphone=*"
+	}
+
 	# REST + device control WebSocket (/api/device/ws); Caddy upgrades WS by default
 	handle /api/* {
 		reverse_proxy 127.0.0.1:3000
