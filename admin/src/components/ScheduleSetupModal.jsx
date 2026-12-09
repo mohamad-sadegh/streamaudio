@@ -78,6 +78,14 @@ export default function ScheduleSetupModal({
         splitMinutes: Number(recordForm.splitMinutes) || 30,
       });
       onSaved?.(data.publisher);
+      // When recording is on, default upload on at the window end so files leave the phone.
+      if (recordForm.enabled) {
+        setUploadForm((f) => ({
+          ...f,
+          enabled: true,
+          uploadTime: recordForm.endTime || f.uploadTime,
+        }));
+      }
       setStep(2);
     } catch (err) {
       setError(err.message);

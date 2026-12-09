@@ -828,10 +828,25 @@ label {
   justify-items: center;
 }
 
+.manage-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.manage-main {
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+}
+
 .manage-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 0.85rem;
+  position: sticky;
+  top: 4.75rem;
 }
 
 .unlock-secret-panel {
@@ -2593,8 +2608,14 @@ audio {
 }
 
 @media (max-width: 1100px) {
+  .manage-body {
+    grid-template-columns: 1fr;
+  }
+
   .manage-stats {
     grid-template-columns: 1fr 1fr;
+    position: static;
+    order: -1;
   }
 }
 
