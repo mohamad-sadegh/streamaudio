@@ -218,10 +218,50 @@ export default function SttPage() {
     await chain;
   }
 
+  function micErrorMessage(err) {
+    const name = String(err?.name || "");
+    const message = String(err?.message || err || "");
+    const insecure =
+      typeof window !== "undefined" && window.isSecureContext === false;
+    const host = typeof window !== "undefined" ? window.location.host : "";
+
+    if (insecure || name === "SecurityError") {
+      return (
+        "میکروفون فقط روی HTTPS (یا localhost) کار می‌کند. " +
+        "پنل را با آدرس امن دامنه باز کنید، نه با IP یا HTTP."
+      );
+    }
+    if (name === "NotFoundError" || /not found|no device/i.test(message)) {
+      return "هیچ میکروفونی پیدا نشد — اتصال لپ‌تاپ و تنظیمات ویندوز را بررسی کنید";
+    }
+    if (name === "NotReadableError" || name === "AbortError") {
+      return "میکروفون در برنامه دیگری در حال استفاده است — آن را ببندید و دوباره تلاش کنید";
+    }
+    if (
+      name === "NotAllowedError" ||
+      name === "PermissionDeniedError" ||
+      /permission/i.test(message)
+    ) {
+      return (
+        "دسترسی میکروفون مسدود است. در نوار آدرس روی قفل/اطلاعات سایت بزنید و میکروفون را «اجازه» دهید، " +
+        "سپس صفحه را یک‌بار رفرش کنید" +
+        (host ? ` (سایت: ${host})` : "") +
+        ". در ویندوز: Settings → Privacy → Microphone را برای مرورگر روشن کنید."
+      );
+    }
+    return message || "فعال‌سازی میکروفون ناموفق بود";
+  }
+
   async function startMic() {
     setError("");
+    if (typeof window !== "undefined" && window.isSecureContext === false) {
+      setError(micErrorMessage({ name: "SecurityError" }));
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError("مرورگر از میکروفون پشتیبانی نمی‌کند");
+      setError(
+        "مرورگر API میکروفون ندارد. از Chrome/Edge به‌روز و روی HTTPS استفاده کنید.",
+      );
       return;
     }
     if (typeof MediaRecorder === "undefined") {
@@ -231,13 +271,25 @@ export default function SttPage() {
 
     setBusy(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          channelCount: 1,
-        },
-      });
+      // Prefer simple constraint first — strict constraints can fail on some devices.
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
+        });
+      } catch (firstErr) {
+        if (
+          firstErr?.name === "OverconstrainedError" ||
+          firstErr?.name === "NotFoundError"
+        ) {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw firstErr;
+        }
+      }
       streamRef.current = stream;
       setLiveText("");
       startedAtRef.current = Date.now();
@@ -263,12 +315,7 @@ export default function SttPage() {
       loopRef.current = loop;
     } catch (err) {
       stopTracks();
-      const msg = String(err?.name || err?.message || err);
-      if (msg.includes("NotAllowed") || msg.includes("Permission")) {
-        setError("دسترسی میکروفون رد شد — از تنظیمات مرورگر اجازه دهید");
-      } else {
-        setError(err.message || "فعال‌سازی میکروفون ناموفق بود");
-      }
+      setError(micErrorMessage(err));
       setBusy(false);
       setListening(false);
     }
@@ -405,7 +452,8 @@ export default function SttPage() {
         </div>
         <p className="muted small stt-hint">
           هر چند ثانیه گفتار فارسی به متن تبدیل و در تاریخچه ذخیره می‌شود. می‌توانید فایل
-          صوتی هم بارگذاری کنید.
+          صوتی هم بارگذاری کنید. میکروفون فقط روی HTTPS یا localhost کار می‌کند؛ اگر قبلاً
+          رد کرده باشید از آیکون قفل کنار آدرس، میکروفون را Allow کنید و صفحه را رفرش کنید.
         </p>
       </section>
 
