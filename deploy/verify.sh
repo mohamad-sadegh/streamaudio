@@ -51,6 +51,18 @@ else
   fail_msg "https://$DOMAIN/ → $root"
 fi
 
+# Mic STT requires Permissions-Policy to allow microphone (not microphone=()).
+pol=$(curl -sSI "https://$DOMAIN/" 2>/dev/null | tr -d '\r' | grep -i '^Permissions-Policy:' || true)
+if echo "$pol" | grep -q 'microphone=()'; then
+  fail_msg "Permissions-Policy blocks mic: $pol  (run ./deploy/fix-caddy-mic-policy.sh)"
+elif echo "$pol" | grep -Eq 'microphone=\*|microphone=\(self\)'; then
+  pass "Permissions-Policy allows microphone"
+elif [[ -z "$pol" ]]; then
+  pass "Permissions-Policy absent (mic allowed by default)"
+else
+  fail_msg "Permissions-Policy unexpected: $pol"
+fi
+
 echo
 echo "== compose =="
 docker compose ps 2>/dev/null || true

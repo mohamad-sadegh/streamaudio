@@ -16,6 +16,7 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "same-origin"
+		# microphone=* required for admin Persian STT (getUserMedia). Never use microphone=().
 		Permissions-Policy "camera=(), geolocation=(), microphone=*"
 		-Server
 	}
