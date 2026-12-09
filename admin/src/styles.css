@@ -2693,6 +2693,37 @@ audio {
   color: var(--accent-2);
 }
 
+.fm-status {
+  margin: 0;
+  padding: 0 0.15rem;
+}
+
+.fm-badge {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.fm-badge.loc-server {
+  color: var(--muted, #6b7280);
+}
+
+.fm-badge.loc-phone {
+  color: #b45309;
+  border-color: #f59e0b55;
+  background: #f59e0b14;
+}
+
+.fm-badge.loc-both {
+  color: #047857;
+  border-color: #10b98155;
+  background: #10b98114;
+}
+
 .fm-player {
   border-top: 1px solid var(--line);
   display: grid;

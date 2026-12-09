@@ -8,6 +8,7 @@ from collections import deque
 from typing import Any
 
 TELEMETRY_MAX = 120
+PHONE_FILES_MAX = 2000
 
 
 class DeviceStateStore:
@@ -16,6 +17,7 @@ class DeviceStateStore:
         self._available: dict[str, list[dict[str, Any]]] = {}
         self._actual: dict[str, list[dict[str, Any]]] = {}
         self._telemetry: dict[str, deque[dict[str, Any]]] = {}
+        self._phone_files: dict[str, dict[str, Any]] = {}
 
     def set_available(self, publisher_id: str, devices: list[dict[str, Any]]) -> None:
         cleaned: list[dict[str, Any]] = []
@@ -75,6 +77,52 @@ class DeviceStateStore:
             self._available.pop(publisher_id, None)
             self._actual.pop(publisher_id, None)
             self._telemetry.pop(publisher_id, None)
+            self._phone_files.pop(publisher_id, None)
+
+    def set_phone_files(self, publisher_id: str, files: list[dict[str, Any]]) -> None:
+        cleaned: list[dict[str, Any]] = []
+        for item in files:
+            if not isinstance(item, dict):
+                continue
+            filename = str(item.get("filename") or "").strip()
+            if not filename or ".." in filename or "/" in filename or "\\" in filename:
+                continue
+            lower = filename.lower()
+            if not (lower.endswith(".m4a.sae") or lower.endswith(".m4a")):
+                continue
+            try:
+                size_bytes = int(item.get("sizeBytes") or item.get("size_bytes") or 0)
+            except (TypeError, ValueError):
+                size_bytes = 0
+            cleaned.append(
+                {
+                    "filename": filename[:240],
+                    "sizeBytes": max(0, size_bytes),
+                    "sealed": bool(item.get("sealed")),
+                    "synced": bool(item.get("synced")),
+                }
+            )
+            if len(cleaned) >= PHONE_FILES_MAX:
+                break
+        with self._lock:
+            self._phone_files[publisher_id] = {
+                "files": cleaned,
+                "reportedAt": time.time(),
+            }
+
+    def get_phone_files(self, publisher_id: str) -> dict[str, Any]:
+        with self._lock:
+            entry = self._phone_files.get(publisher_id)
+            if not entry:
+                return {"files": [], "reportedAt": None}
+            return {
+                "files": list(entry.get("files") or []),
+                "reportedAt": entry.get("reportedAt"),
+            }
+
+    def clear_phone_files(self, publisher_id: str) -> None:
+        with self._lock:
+            self._phone_files.pop(publisher_id, None)
 
     def add_telemetry(self, publisher_id: str, sample: dict[str, Any]) -> None:
         point = {

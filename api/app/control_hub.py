@@ -107,5 +107,21 @@ class ControlHub:
             },
         )
 
+    async def push_sync_now(self, publisher_id: str) -> bool:
+        return await self.send_json(publisher_id, {"type": "sync_now"})
+
+    async def push_upload_files(
+        self, publisher_id: str, filenames: list[str]
+    ) -> bool:
+        return await self.send_json(
+            publisher_id,
+            {"type": "upload_files", "filenames": filenames},
+        )
+
+    async def push_request_phone_files(self, publisher_id: str) -> bool:
+        return await self.send_json(
+            publisher_id, {"type": "request_phone_files"}
+        )
+
 
 hub = ControlHub()

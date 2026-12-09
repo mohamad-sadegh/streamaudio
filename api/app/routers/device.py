@@ -278,6 +278,7 @@ async def device_ws(ws: WebSocket) -> None:
     finally:
         await hub.disconnect(publisher_id, ws)
         if not hub.is_connected(publisher_id):
+            device_state.clear_phone_files(publisher_id)
             await db.execute(
                 """
                 UPDATE publishers
@@ -409,6 +410,24 @@ async def _handle_device_message(
 
     if msg_type == "telemetry":
         device_state.add_telemetry(publisher_id, msg)
+        await db.execute(
+            """
+            UPDATE publishers
+            SET device_last_seen_at = NOW(), device_connected = TRUE
+            WHERE id = %s
+            """,
+            (publisher_id,),
+        )
+        return
+
+    if msg_type == "phone_files":
+        files = msg.get("files")
+        if not isinstance(files, list):
+            await ws.send_text(
+                json.dumps({"type": "error", "error": "invalid_files"}, ensure_ascii=False)
+            )
+            return
+        device_state.set_phone_files(publisher_id, files)
         await db.execute(
             """
             UPDATE publishers

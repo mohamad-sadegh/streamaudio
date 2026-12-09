@@ -647,12 +647,91 @@ async def put_upload_schedule(
     return {"publisher": public_publisher(row, include_detail=True)}
 
 
+def _logical_recording_name(name: str) -> str:
+    raw = str(name or "").strip()
+    if raw.lower().endswith(".sae"):
+        return raw[:-4]
+    return raw
+
+
+def _merge_publisher_files(
+    server_rows: list[dict[str, Any]],
+    phone_entry: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Merge server DB rows with live phone inventory by logical .m4a name."""
+    by_logical: dict[str, dict[str, Any]] = {}
+
+    for r in server_rows:
+        logical = _logical_recording_name(r["filename"])
+        by_logical[logical] = {
+            "id": str(r["id"]),
+            "filename": logical,
+            "sizeBytes": int(r["size_bytes"] or 0),
+            "sha256": r.get("sha256"),
+            "startedAt": r.get("started_at"),
+            "endedAt": r.get("ended_at"),
+            "uploadedAt": r.get("uploaded_at"),
+            "encrypted": bool(r.get("encrypted")),
+            "location": "server",
+            "onServer": True,
+            "onPhone": False,
+            "phoneFilename": None,
+            "phoneSynced": None,
+        }
+
+    for item in phone_entry.get("files") or []:
+        stored = str(item.get("filename") or "")
+        logical = _logical_recording_name(stored)
+        existing = by_logical.get(logical)
+        if existing is None:
+            by_logical[logical] = {
+                "id": None,
+                "filename": logical,
+                "sizeBytes": int(item.get("sizeBytes") or 0),
+                "sha256": None,
+                "startedAt": None,
+                "endedAt": None,
+                "uploadedAt": None,
+                "encrypted": bool(item.get("sealed")),
+                "location": "phone",
+                "onServer": False,
+                "onPhone": True,
+                "phoneFilename": stored,
+                "phoneSynced": bool(item.get("synced")),
+            }
+        else:
+            existing["onPhone"] = True
+            existing["location"] = "both"
+            existing["phoneFilename"] = stored
+            existing["phoneSynced"] = bool(item.get("synced"))
+            if not existing.get("encrypted"):
+                existing["encrypted"] = bool(item.get("sealed"))
+
+    files = list(by_logical.values())
+    files.sort(
+        key=lambda f: (
+            str(f.get("startedAt") or f.get("uploadedAt") or ""),
+            str(f.get("filename") or ""),
+        ),
+        reverse=True,
+    )
+    return files
+
+
+class FetchPhoneFilesBody(BaseModel):
+    filenames: list[str] = Field(default_factory=list, max_length=100)
+
+
 @router.get("/api/publishers/{publisher_id}/files")
 async def list_publisher_files(
     publisher_id: str, _admin: dict = Depends(require_admin)
 ):
     existing = await db.fetch_one(
-        "SELECT id FROM publishers WHERE id = %s",
+        """
+        SELECT id, device_connected
+        FROM publishers
+        WHERE id = %s
+        """,
         (publisher_id,),
     )
     if not existing:
@@ -666,21 +745,85 @@ async def list_publisher_files(
         """,
         (publisher_id,),
     )
+    connected = bool(existing.get("device_connected")) and hub.is_connected(publisher_id)
+    if connected:
+        phone_entry = device_state.get_phone_files(publisher_id)
+        # Nudge phone to refresh inventory if we have none yet.
+        if not phone_entry.get("files") and phone_entry.get("reportedAt") is None:
+            await hub.push_request_phone_files(publisher_id)
+    else:
+        phone_entry = {"files": [], "reportedAt": None}
     return {
-        "files": [
-            {
-                "id": str(r["id"]),
-                "filename": r["filename"],
-                "sizeBytes": int(r["size_bytes"] or 0),
-                "sha256": r.get("sha256"),
-                "startedAt": r.get("started_at"),
-                "endedAt": r.get("ended_at"),
-                "uploadedAt": r.get("uploaded_at"),
-                "encrypted": bool(r.get("encrypted")),
-            }
-            for r in rows
-        ]
+        "files": _merge_publisher_files(rows, phone_entry),
+        "deviceConnected": connected,
+        "phoneReportedAt": phone_entry.get("reportedAt"),
     }
+
+
+@router.post("/api/publishers/{publisher_id}/files/sync")
+async def sync_publisher_files(
+    publisher_id: str, _admin: dict = Depends(require_admin)
+):
+    existing = await db.fetch_one(
+        "SELECT id FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    if not hub.is_connected(publisher_id):
+        raise HTTPException(status_code=409, detail="دستگاه آنلاین نیست")
+    ok = await hub.push_sync_now(publisher_id)
+    if not ok:
+        raise HTTPException(status_code=409, detail="ارسال دستور همگام‌سازی ممکن نشد")
+    await hub.push_request_phone_files(publisher_id)
+    return {"ok": True, "accepted": True}
+
+
+@router.post("/api/publishers/{publisher_id}/files/fetch")
+async def fetch_publisher_files(
+    publisher_id: str,
+    body: FetchPhoneFilesBody,
+    _admin: dict = Depends(require_admin),
+):
+    existing = await db.fetch_one(
+        "SELECT id FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    if not hub.is_connected(publisher_id):
+        raise HTTPException(status_code=409, detail="دستگاه آنلاین نیست")
+    names: list[str] = []
+    for raw in body.filenames:
+        name = str(raw or "").strip()
+        if not name or ".." in name or "/" in name or "\\" in name:
+            continue
+        lower = name.lower()
+        if not (lower.endswith(".m4a") or lower.endswith(".m4a.sae")):
+            # Accept logical names without extension from UI
+            if "." not in name:
+                continue
+            continue
+        names.append(name[:240])
+        # Also ask for sealed sibling so phone can match either form.
+        if lower.endswith(".m4a") and not lower.endswith(".m4a.sae"):
+            names.append(f"{name}.sae")
+        elif lower.endswith(".m4a.sae"):
+            names.append(name[: -len(".sae")])
+    # Dedupe preserving order
+    seen: set[str] = set()
+    unique: list[str] = []
+    for name in names:
+        if name in seen:
+            continue
+        seen.add(name)
+        unique.append(name)
+    if not unique:
+        raise HTTPException(status_code=400, detail="نام فایل نامعتبر است")
+    ok = await hub.push_upload_files(publisher_id, unique)
+    if not ok:
+        raise HTTPException(status_code=409, detail="ارسال دستور دریافت فایل ممکن نشد")
+    return {"ok": True, "accepted": True, "filenames": unique}
 
 
 @router.get("/api/files")

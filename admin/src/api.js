@@ -105,6 +105,13 @@ export const Publishers = {
     `/api/publishers/${id}/files/${fileId}/download${play ? "?play=1" : ""}`,
   deleteFile: (id, fileId) =>
     api(`/api/publishers/${id}/files/${fileId}`, { method: "DELETE" }),
+  syncFiles: (id) =>
+    api(`/api/publishers/${id}/files/sync`, { method: "POST", body: {} }),
+  fetchFiles: (id, filenames) =>
+    api(`/api/publishers/${id}/files/fetch`, {
+      method: "POST",
+      body: { filenames },
+    }),
 };
 
 export const Users = {
