@@ -100,6 +100,7 @@ class DeviceStateStore:
                     "sizeBytes": max(0, size_bytes),
                     "sealed": bool(item.get("sealed")),
                     "synced": bool(item.get("synced")),
+                    "inProgress": bool(item.get("inProgress")),
                 }
             )
             if len(cleaned) >= PHONE_FILES_MAX:
