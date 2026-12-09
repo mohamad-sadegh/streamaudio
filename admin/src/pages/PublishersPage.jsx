@@ -163,7 +163,10 @@ export default function PublishersPage() {
             <p className="muted">هنوز ناشری نیست.</p>
           ) : (
             publishers.map((pub) => (
-              <article key={pub.id} className="row">
+              <article
+                key={pub.id}
+                className={`row${pub.deviceConnected ? " device-connected" : ""}`}
+              >
                 <div className="row-main">
                   <div className="row-title">
                     <span
