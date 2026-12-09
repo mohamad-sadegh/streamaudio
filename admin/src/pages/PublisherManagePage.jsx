@@ -658,12 +658,12 @@ export default function PublisherManagePage() {
             <p className="metric-hint">سرویس کنترل</p>
           </article>
           <article className="manage-stat">
-            <p className="metric-label">حالت مطلوب</p>
+            <p className="metric-label">وضعیت پنل مدیریت</p>
             <p className="manage-stat-value">{modeLabel(publisher.desiredMode)}</p>
             <p className="metric-hint">از پنل</p>
           </article>
           <article className="manage-stat">
-            <p className="metric-label">حالت واقعی</p>
+            <p className="metric-label">وضعیت گوشی</p>
             <p className="manage-stat-value">{modeLabel(publisher.actualMode)}</p>
             <p className="metric-hint">گزارش گوشی</p>
           </article>

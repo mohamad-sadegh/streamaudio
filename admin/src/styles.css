@@ -2804,6 +2804,12 @@ audio {
   background: #10b98114;
 }
 
+.fm-badge.loc-progress {
+  color: #1d4ed8;
+  border-color: #3b82f655;
+  background: #3b82f614;
+}
+
 .fm-player {
   border-top: 1px solid var(--line);
   display: grid;

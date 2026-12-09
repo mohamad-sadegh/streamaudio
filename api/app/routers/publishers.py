@@ -677,11 +677,13 @@ def _merge_publisher_files(
             "onPhone": False,
             "phoneFilename": None,
             "phoneSynced": None,
+            "inProgress": False,
         }
 
     for item in phone_entry.get("files") or []:
         stored = str(item.get("filename") or "")
         logical = _logical_recording_name(stored)
+        in_progress = bool(item.get("inProgress"))
         existing = by_logical.get(logical)
         if existing is None:
             by_logical[logical] = {
@@ -698,12 +700,14 @@ def _merge_publisher_files(
                 "onPhone": True,
                 "phoneFilename": stored,
                 "phoneSynced": bool(item.get("synced")),
+                "inProgress": in_progress,
             }
         else:
             existing["onPhone"] = True
             existing["location"] = "both"
             existing["phoneFilename"] = stored
             existing["phoneSynced"] = bool(item.get("synced"))
+            existing["inProgress"] = in_progress or bool(existing.get("inProgress"))
             if not existing.get("encrypted"):
                 existing["encrypted"] = bool(item.get("sealed"))
 

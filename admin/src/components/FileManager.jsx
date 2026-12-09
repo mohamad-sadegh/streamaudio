@@ -54,6 +54,7 @@ function matches(text, query) {
 }
 
 function locationLabel(file) {
+  if (file?.inProgress) return "در حال ضبط";
   const loc = file?.location || (file?.onServer ? (file?.onPhone ? "both" : "server") : "phone");
   if (loc === "both") return "هر دو";
   if (loc === "phone") return "روی گوشی";
@@ -533,13 +534,19 @@ export default function FileManager({ publisherId = null }) {
                   <span className="fm-name">
                     <span className="mono">{file.filename}</span>
                     <span className="muted small fm-sub">
-                      {file.startedAt || file.endedAt
-                        ? `${formatTime(file.startedAt)} – ${formatTime(file.endedAt)}`
-                        : "فقط روی گوشی"}
+                      {file.inProgress
+                        ? "بخش فعال روی گوشی"
+                        : file.startedAt || file.endedAt
+                          ? `${formatTime(file.startedAt)} – ${formatTime(file.endedAt)}`
+                          : "فقط روی گوشی"}
                       {file.encrypted ? " · رمزشده" : ""}
                     </span>
                   </span>
-                  <span className={`fm-badge loc-${file.location || "server"}`}>
+                  <span
+                    className={`fm-badge loc-${
+                      file.inProgress ? "progress" : file.location || "server"
+                    }`}
+                  >
                     {locationLabel(file)}
                   </span>
                   <span className="fm-meta muted small">
