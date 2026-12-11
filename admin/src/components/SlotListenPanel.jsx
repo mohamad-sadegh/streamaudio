@@ -441,16 +441,18 @@ export default function SlotListenPanel({
             <button
               type="button"
               className={streamOn ? "slot-btn active" : "slot-btn"}
-              disabled={!canStart || streamOn}
+              disabled={!canStart || controlBusy}
               onClick={onStream}
+              title={streamOn ? "توقف استریم این اسلات" : "شروع استریم این اسلات"}
             >
               استریم
             </button>
             <button
               type="button"
               className={recordingOn ? "slot-btn active" : "slot-btn"}
-              disabled={!canStart || recordingOn}
+              disabled={!canStart || controlBusy}
               onClick={onRecord}
+              title={recordingOn ? "توقف ضبط این اسلات" : "شروع ضبط این اسلات"}
             >
               ضبط دستی
             </button>
@@ -459,6 +461,7 @@ export default function SlotListenPanel({
               className="slot-btn stop"
               disabled={controlBusy || desiredIdle}
               onClick={onStop}
+              title="توقف استریم و ضبط این اسلات"
             >
               توقف
             </button>

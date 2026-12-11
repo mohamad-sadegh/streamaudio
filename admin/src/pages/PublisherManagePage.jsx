@@ -31,6 +31,13 @@ function scheduleSummary(publisher) {
   return `${record} · ${upload}`;
 }
 
+function sameIdSet(a, b) {
+  if (a.length !== b.length) return false;
+  const left = [...a].sort();
+  const right = [...b].sort();
+  return left.every((id, i) => id === right[i]);
+}
+
 export default function PublisherManagePage() {
   const { id } = useParams();
   const [publisher, setPublisher] = useState(null);
@@ -41,9 +48,9 @@ export default function PublisherManagePage() {
   const [unlockDraft, setUnlockDraft] = useState("");
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [slotBusy, setSlotBusy] = useState(null);
-  const [draftDeviceIds, setDraftDeviceIds] = useState([]);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const unlockRef = useRef(null);
+  const syncingInputsRef = useRef(false);
 
   const refresh = useCallback(async () => {
     const data = await Publishers.get(id);
@@ -61,22 +68,9 @@ export default function PublisherManagePage() {
 
   useEffect(() => {
     if (!publisher) return;
-    setDraftDeviceIds((publisher.selectedInputs || []).map((s) => s.deviceId));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [publisher?.id]);
-
-  useEffect(() => {
-    if (!publisher) return;
     setUnlockDraft(publisher.unlockExpression || "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publisher?.id]);
-
-  useEffect(() => {
-    if (!publisher) return;
-    const selectedIds = (publisher.selectedInputs || []).map((s) => s.deviceId);
-    if (selectedIds.length === 0) return;
-    setDraftDeviceIds((prev) => (prev.length === 0 ? selectedIds : prev));
-  }, [publisher, publisher?.selectedInputs]);
 
   useEffect(() => {
     if (!unlockOpen) return undefined;
@@ -108,8 +102,8 @@ export default function PublisherManagePage() {
       type: 0,
     }));
   }, [publisher?.availableInputs, publisher?.selectedInputs]);
+
   const selected = publisher?.selectedInputs || [];
-  const needsInitialInputs = selected.length === 0;
   const actualBySlot = useMemo(() => {
     const map = new Map();
     for (const item of publisher?.actualInputs || []) {
@@ -123,75 +117,51 @@ export default function PublisherManagePage() {
     publisher?.noiseFilterLevel ?? (publisher?.noiseReduction === false ? 0 : 70),
   );
 
-  async function saveInputs(nextIds) {
-    setBusy(true);
-    setError("");
-    try {
-      const prevByDevice = new Map(
-        (publisher?.selectedInputs || []).map((s) => [s.deviceId, s]),
-      );
-      const inputs = nextIds.slice(0, maxInputs).map((deviceId, index) => {
-        const device = available.find((d) => d.id === deviceId);
-        const prev = prevByDevice.get(deviceId);
-        return {
-          deviceId,
-          slot: prev?.slot ?? index,
-          label: device?.label || prev?.label || `ورودی ${deviceId}`,
-          desiredMode: prev?.desiredMode || "idle",
-          gain: prev?.gain ?? 1,
-          volume: prev?.volume ?? 1,
-        };
-      });
-      inputs.forEach((item, index) => {
-        item.slot = index;
-      });
-      const data = await Publishers.setInputs(id, inputs);
-      setPublisher(data.publisher);
-      setDraftDeviceIds(inputs.map((i) => i.deviceId));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const saveAllAvailableInputs = useCallback(
+    async (devices, currentPublisher) => {
+      if (!currentPublisher || syncingInputsRef.current) return;
+      const nextIds = devices.slice(0, maxInputs).map((d) => d.id);
+      const currentIds = (currentPublisher.selectedInputs || []).map((s) => s.deviceId);
+      if (sameIdSet(nextIds, currentIds)) return;
+      if (nextIds.length === 0) return;
 
-  function toggleDraftDevice(deviceId) {
-    setDraftDeviceIds((prev) => {
-      if (prev.includes(deviceId)) {
-        return prev.filter((x) => x !== deviceId);
-      }
-      if (prev.length >= maxInputs) {
-        setError(`حداکثر ${maxInputs} ورودی`);
-        return prev;
-      }
+      syncingInputsRef.current = true;
+      setBusy(true);
       setError("");
-      return [...prev, deviceId];
-    });
-  }
-
-  async function toggleSavedInput(deviceId) {
-    if (busy) return;
-    const current = (publisher?.selectedInputs || []).map((s) => s.deviceId);
-    let next;
-    if (current.includes(deviceId)) {
-      next = current.filter((x) => x !== deviceId);
-    } else {
-      if (current.length >= maxInputs) {
-        setError(`حداکثر ${maxInputs} ورودی`);
-        return;
+      try {
+        const prevByDevice = new Map(
+          (currentPublisher.selectedInputs || []).map((s) => [s.deviceId, s]),
+        );
+        const inputs = nextIds.map((deviceId, index) => {
+          const device = devices.find((d) => d.id === deviceId);
+          const prev = prevByDevice.get(deviceId);
+          return {
+            deviceId,
+            slot: index,
+            label: device?.label || prev?.label || `ورودی ${deviceId}`,
+            desiredMode: prev?.desiredMode || "idle",
+            gain: prev?.gain ?? 1,
+            volume: prev?.volume ?? 1,
+          };
+        });
+        const data = await Publishers.setInputs(id, inputs);
+        setPublisher(data.publisher);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setBusy(false);
+        syncingInputsRef.current = false;
       }
-      next = [...current, deviceId];
-    }
-    await saveInputs(next);
-  }
+    },
+    [id, maxInputs],
+  );
 
-  async function applyDraft() {
-    if (draftDeviceIds.length === 0) {
-      setError("حداقل یک ورودی را انتخاب کنید");
-      return;
-    }
-    await saveInputs(draftDeviceIds);
-  }
+  useEffect(() => {
+    if (!publisher) return;
+    const live = publisher.availableInputs || [];
+    if (live.length === 0) return;
+    saveAllAvailableInputs(live, publisher).catch(() => {});
+  }, [publisher, saveAllAvailableInputs]);
 
   async function setNoiseFilterLevel(level) {
     const next = Math.max(0, Math.min(100, Number(level) || 0));
@@ -296,10 +266,6 @@ export default function PublisherManagePage() {
     );
   }
 
-  const draftDirty =
-    JSON.stringify([...draftDeviceIds].sort()) !==
-    JSON.stringify((selected || []).map((s) => s.deviceId).sort());
-
   const scheduleActive =
     publisher.recordingSchedule?.enabled || publisher.uploadSchedule?.enabled;
 
@@ -401,164 +367,104 @@ export default function PublisherManagePage() {
         </div>
       ) : null}
 
-      <section className="panel manage-inputs-card" aria-label="ورودی‌ها">
-        {needsInitialInputs ? (
-          <div className="input-setup">
-            <div className="setup-checklist">
-              <div className={`setup-check ${publisher.deviceConnected ? "ok" : ""}`}>
-                <span>{publisher.deviceConnected ? "✓" : "۱"}</span>
-                <p>
-                  {publisher.deviceConnected
-                    ? "دستگاه به کنترل وصل است"
-                    : "در انتظار اتصال دستگاه…"}
-                </p>
-              </div>
-              <div className="setup-check">
-                <span>۲</span>
-                <p>ورودی‌ها را انتخاب کنید</p>
-              </div>
-            </div>
-
-            {!publisher.deviceConnected && available.length === 0 ? (
-              <div className="manage-empty-inline">
-                <p className="muted">
-                  برای دیدن ورودی‌ها، گوشی باید به کنترل وصل باشد. پس از اسکن QR، این صفحه
-                  را باز نگه دارید.
-                </p>
-              </div>
-            ) : available.length === 0 ? (
-              <div className="manage-empty-inline">
-                <p className="muted">دستگاه وصل است — در انتظار لیست ورودی از گوشی…</p>
-              </div>
-            ) : (
-              <>
-                <div className="input-grid">
-                  {available.map((device) => {
-                    const checked = draftDeviceIds.includes(device.id);
-                    return (
-                      <label
-                        key={device.id}
-                        className={`input-chip ${checked ? "on" : ""}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={
-                            busy ||
-                            (!checked && draftDeviceIds.length >= maxInputs) ||
-                            !publisher.deviceConnected
-                          }
-                          onChange={() => toggleDraftDevice(device.id)}
-                        />
-                        <span>{device.label || `دستگاه ${device.id}`}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <div className="manage-footer-actions">
-                  <button
-                    type="button"
-                    disabled={busy || !draftDirty || draftDeviceIds.length === 0}
-                    onClick={applyDraft}
-                  >
-                    {busy ? "در حال ذخیره…" : "ذخیره ورودی‌ها و ادامه"}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        ) : (
-          <div className="input-toggle-row">
-            {available.map((device) => {
-              const on = selected.some((s) => s.deviceId === device.id);
-              return (
-                <button
-                  key={device.id}
-                  type="button"
-                  className={`input-toggle-btn${on ? " on" : ""}`}
-                  disabled={
-                    busy ||
-                    (!on && selected.length >= maxInputs) ||
-                    (!publisher.deviceConnected && !on)
-                  }
-                  onClick={() => toggleSavedInput(device.id)}
-                  aria-pressed={on}
-                >
-                  <span className="input-toggle-mark" aria-hidden>
-                    {on ? "✓" : "+"}
-                  </span>
-                  {device.label || `دستگاه ${device.id}`}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {!needsInitialInputs ? (
+      {selected.length > 0 ? (
         <section className="slot-grid" aria-label="اسلات‌ها">
-            {selected.map((item) => {
-              const actual = actualBySlot.get(item.slot);
-              const actualMode = actual?.mode || "idle";
-              const controlBusy = slotBusy?.startsWith(`${item.slot}:`);
-              const canStart = publisher.enabled && !controlBusy;
-              const streamOn = isStreamingMode(item.desiredMode);
-              const actualStream = isStreamingMode(actualMode);
-              const recordingOn =
-                item.desiredMode === "recording" || item.desiredMode === "both";
-              const live = actualStream || streamOn;
+          {selected.map((item) => {
+            const actual = actualBySlot.get(item.slot);
+            const actualMode = actual?.mode || "idle";
+            const controlBusy = slotBusy?.startsWith(`${item.slot}:`);
+            const canStart = publisher.enabled && !controlBusy;
+            const streamOn = isStreamingMode(item.desiredMode);
+            const actualStream = isStreamingMode(actualMode);
+            const recordingOn =
+              item.desiredMode === "recording" || item.desiredMode === "both";
+            const live = actualStream || streamOn;
 
-              return (
-                <article
-                  key={item.slot}
-                  className={`slot-card ${live ? "live" : ""}`}
-                >
-                  {actual?.error ? (
-                    <p className="error small">{actual.error}</p>
-                  ) : null}
+            return (
+              <article
+                key={item.slot}
+                className={`slot-card ${live ? "live" : ""}`}
+              >
+                {actual?.error ? (
+                  <p className="error small">{actual.error}</p>
+                ) : null}
 
-                  <SlotListenPanel
-                    publisherId={publisher.id}
-                    slot={item.slot}
-                    active={actualStream}
-                    deviceError={actual?.error || ""}
-                    gain={item.gain ?? 1}
-                    volume={item.volume ?? 1}
-                    noiseFilterLevel={noiseFilterLevel}
-                    noiseBusy={noiseBusy}
-                    onNoiseFilterChange={onNoiseFilterChange}
-                    onNoiseFilterCommit={setNoiseFilterLevel}
-                    telemetry={publisher.telemetry || []}
-                    streamOn={streamOn}
-                    recordingOn={recordingOn}
-                    canStart={canStart}
-                    controlBusy={Boolean(controlBusy)}
-                    desiredIdle={item.desiredMode === "idle"}
-                    onStream={() => setSlotMode(item.slot, "streaming")}
-                    onRecord={() => setSlotMode(item.slot, "recording")}
-                    onStop={() => setSlotMode(item.slot, "idle")}
-                    renderHeader={({ listenButton }) => (
-                      <div className="slot-card-head">
-                        <div className="slot-card-title">
-                          <span className={`dot ${live ? "on" : ""}`} />
-                          <strong>
-                            اسلات {item.slot} · {item.label || item.deviceId}
-                          </strong>
-                        </div>
-                        <div className="slot-card-status">
-                          <span className={`live-pill ${live ? "hot" : ""}`}>
-                            {live ? "فعال" : "آماده"}
-                          </span>
-                          {listenButton}
-                        </div>
+                <SlotListenPanel
+                  publisherId={publisher.id}
+                  slot={item.slot}
+                  active={actualStream}
+                  deviceError={actual?.error || ""}
+                  gain={item.gain ?? 1}
+                  volume={item.volume ?? 1}
+                  noiseFilterLevel={noiseFilterLevel}
+                  noiseBusy={noiseBusy}
+                  onNoiseFilterChange={onNoiseFilterChange}
+                  onNoiseFilterCommit={setNoiseFilterLevel}
+                  telemetry={publisher.telemetry || []}
+                  streamOn={streamOn}
+                  recordingOn={recordingOn}
+                  canStart={canStart}
+                  controlBusy={Boolean(controlBusy)}
+                  desiredIdle={item.desiredMode === "idle"}
+                  onStream={() => {
+                    // Toggle stream on this slot only; keep record if already on.
+                    const next = streamOn
+                      ? recordingOn
+                        ? "recording"
+                        : "idle"
+                      : recordingOn
+                        ? "both"
+                        : "streaming";
+                    setSlotMode(item.slot, next);
+                  }}
+                  onRecord={() => {
+                    // Toggle record on this slot only; keep stream if already on.
+                    const next = recordingOn
+                      ? streamOn
+                        ? "streaming"
+                        : "idle"
+                      : streamOn
+                        ? "both"
+                        : "recording";
+                    setSlotMode(item.slot, next);
+                  }}
+                  onStop={() => setSlotMode(item.slot, "idle")}
+                  renderHeader={({ listenButton }) => (
+                    <div className="slot-card-head">
+                      <div className="slot-card-title">
+                        <span className={`dot ${live ? "on" : ""}`} />
+                        <strong>
+                          اسلات {item.slot} · {item.label || item.deviceId}
+                        </strong>
                       </div>
-                    )}
-                  />
-                </article>
-              );
-            })}
+                      <div className="slot-card-status">
+                        <span className={`live-pill ${live ? "hot" : ""}`}>
+                          {live ? "فعال" : "آماده"}
+                        </span>
+                        {listenButton}
+                      </div>
+                    </div>
+                  )}
+                />
+              </article>
+            );
+          })}
         </section>
-      ) : null}
+      ) : (
+        <section className="panel manage-empty-inline" aria-label="اسلات‌ها">
+          <p className="muted">
+            {!publisher.deviceConnected
+              ? "در انتظار اتصال دستگاه… پس از وصل شدن، همه ورودی‌ها خودکار انتخاب می‌شوند."
+              : available.length === 0
+                ? busy
+                  ? "در حال آماده‌سازی ورودی‌ها…"
+                  : "دستگاه وصل است — در انتظار لیست ورودی از گوشی…"
+                : busy
+                  ? "در حال انتخاب خودکار ورودی‌ها…"
+                  : "در حال آماده‌سازی اسلات‌ها…"}
+          </p>
+        </section>
+      )}
 
       <ScheduleSetupModal
         open={scheduleOpen}

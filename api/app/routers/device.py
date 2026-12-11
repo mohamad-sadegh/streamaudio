@@ -335,6 +335,32 @@ async def _handle_device_message(
         )
         return
 
+    if msg_type == "set_slot_desired":
+        mode = normalize_mode(str(msg.get("mode") or ""))
+        try:
+            slot = int(msg.get("slot"))
+        except (TypeError, ValueError):
+            slot = -1
+        if mode is None or slot < 0:
+            await ws.send_text(
+                json.dumps(
+                    {"type": "error", "error": "invalid_slot_mode"},
+                    ensure_ascii=False,
+                )
+            )
+            return
+        # Push so admin UI refreshes; phone already applied locally.
+        updated = await set_slot_desired_mode(publisher_id, slot, mode, push=True)
+        if updated is None:
+            await ws.send_text(
+                json.dumps(
+                    {"type": "error", "error": "unknown_slot"},
+                    ensure_ascii=False,
+                )
+            )
+            return
+        return
+
     if msg_type == "actual":
         mode = normalize_mode(str(msg.get("mode") or ""))
         if mode is None:
@@ -678,6 +704,11 @@ async def set_selected_inputs(
 async def set_slot_desired_mode(
     publisher_id: str, slot: int, mode: str, *, push: bool = True
 ) -> dict[str, Any] | None:
+    """Set absolute desired mode for one slot without touching other slots.
+
+    Admin toggles send the full next mode (idle / streaming / recording / both)
+    so stream and record can be turned off independently per slot.
+    """
     cleaned = normalize_mode(mode)
     if cleaned is None:
         return None
@@ -691,28 +722,10 @@ async def set_slot_desired_mode(
     found = False
     for item in selected:
         if item["slot"] == slot:
-            if cleaned == "idle":
-                # Stop only streaming from panel; keep scheduled record independent.
-                # Explicit idle clears both panel desires.
-                item["desiredMode"] = "idle"
-                item["streamDesired"] = False
-                item["recordDesired"] = False
-            elif cleaned == "streaming":
-                item["streamDesired"] = True
-                item["desiredMode"] = merge_mode(item.get("desiredMode"), "streaming")
-                stream, record = mode_to_flags(item["desiredMode"])
-                item["streamDesired"] = stream
-                item["recordDesired"] = record
-            elif cleaned == "recording":
-                item["desiredMode"] = merge_mode(item.get("desiredMode"), "recording")
-                stream, record = mode_to_flags(item["desiredMode"])
-                item["streamDesired"] = stream
-                item["recordDesired"] = record
-            else:
-                item["desiredMode"] = cleaned
-                stream, record = mode_to_flags(cleaned)
-                item["streamDesired"] = stream
-                item["recordDesired"] = record
+            item["desiredMode"] = cleaned
+            stream, record = mode_to_flags(cleaned)
+            item["streamDesired"] = stream
+            item["recordDesired"] = record
             found = True
             break
     if not found:
