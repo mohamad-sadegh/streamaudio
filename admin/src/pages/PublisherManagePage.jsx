@@ -306,7 +306,33 @@ export default function PublisherManagePage() {
   return (
     <main className="page manage-page">
       <header className="page-header">
-        <div>
+        <div className="manage-title-row">
+          <section className="manage-badges" aria-label="وضعیت دستگاه">
+            <article className="manage-badge">
+              <span className="manage-badge-label">دستگاه</span>
+              <strong className={publisher.deviceConnected ? "ok" : ""}>
+                {publisher.deviceConnected ? "وصل" : "قطع"}
+              </strong>
+            </article>
+            <article className="manage-badge">
+              <span className="manage-badge-label">پنل</span>
+              <strong>{modeLabel(publisher.desiredMode)}</strong>
+            </article>
+            <article className="manage-badge">
+              <span className="manage-badge-label">گوشی</span>
+              <strong>{modeLabel(publisher.actualMode)}</strong>
+            </article>
+            <button
+              type="button"
+              className="manage-badge manage-badge-btn"
+              onClick={() => setScheduleOpen(true)}
+              title="ویرایش زمان‌بندی"
+            >
+              <span className="manage-badge-label">زمان‌بندی</span>
+              <strong>{scheduleActive ? "فعال" : "تنظیم نشده"}</strong>
+              <span className="manage-badge-hint">{scheduleSummary(publisher)}</span>
+            </button>
+          </section>
           <h1>{publisher.label || publisher.username}</h1>
         </div>
         <div className="page-header-actions">
@@ -363,33 +389,6 @@ export default function PublisherManagePage() {
           </button>
         </div>
       </header>
-
-      <section className="manage-badges" aria-label="وضعیت دستگاه">
-        <article className="manage-badge">
-          <span className="manage-badge-label">دستگاه</span>
-          <strong className={publisher.deviceConnected ? "ok" : ""}>
-            {publisher.deviceConnected ? "وصل" : "قطع"}
-          </strong>
-        </article>
-        <article className="manage-badge">
-          <span className="manage-badge-label">پنل</span>
-          <strong>{modeLabel(publisher.desiredMode)}</strong>
-        </article>
-        <article className="manage-badge">
-          <span className="manage-badge-label">گوشی</span>
-          <strong>{modeLabel(publisher.actualMode)}</strong>
-        </article>
-        <button
-          type="button"
-          className="manage-badge manage-badge-btn"
-          onClick={() => setScheduleOpen(true)}
-          title="ویرایش زمان‌بندی"
-        >
-          <span className="manage-badge-label">زمان‌بندی</span>
-          <strong>{scheduleActive ? "فعال" : "تنظیم نشده"}</strong>
-          <span className="manage-badge-hint">{scheduleSummary(publisher)}</span>
-        </button>
-      </section>
 
       {publisher.deviceLastError ? (
         <div className="manage-alert danger" role="alert">
@@ -545,15 +544,9 @@ export default function PublisherManagePage() {
                       <div className="slot-card-head">
                         <div className="slot-card-title">
                           <span className={`dot ${live ? "on" : ""}`} />
-                          <div>
-                            <strong>
-                              اسلات {item.slot} · {item.label || item.deviceId}
-                            </strong>
-                            <p className="muted small slot-card-modes">
-                              مطلوب {modeLabel(item.desiredMode)} · واقعی{" "}
-                              {modeLabel(actualMode)}
-                            </p>
-                          </div>
+                          <strong>
+                            اسلات {item.slot} · {item.label || item.deviceId}
+                          </strong>
                         </div>
                         <div className="slot-card-status">
                           <span className={`live-pill ${live ? "hot" : ""}`}>
