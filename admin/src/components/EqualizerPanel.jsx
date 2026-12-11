@@ -22,7 +22,13 @@ function gainToUnit(db) {
 }
 
 /** Multi-band EQ controls; applies to the live graph via `eqRef`. */
-export default function EqualizerPanel({ eqRef, enabled = false, graphKey = 0 }) {
+export default function EqualizerPanel({
+  eqRef,
+  enabled = false,
+  graphKey = 0,
+  network = null,
+  visualizer = null,
+}) {
   const [gains, setGains] = useState(() => loadEqGains());
   const [bypass, setBypass] = useState(false);
 
@@ -62,13 +68,15 @@ export default function EqualizerPanel({ eqRef, enabled = false, graphKey = 0 })
 
   return (
     <div
-      className={`eq-panel${!enabled ? " is-disabled" : ""}${bypass ? " is-bypassed" : ""}`}
+      className={`eq-panel eq-combo${!enabled ? " is-disabled" : ""}${bypass ? " is-bypassed" : ""}`}
     >
+      {network ? <div className="eq-combo-network">{network}</div> : null}
+      {visualizer ? <div className="eq-combo-viz">{visualizer}</div> : null}
+
       <div className="eq-panel-head">
         <div className="eq-panel-brand">
           <span className={`eq-led${enabled && !bypass ? " on" : ""}`} aria-hidden />
-          <span className="eq-panel-title">GRAPHIC EQ</span>
-          <span className="eq-panel-sub">10-BAND · ±12 dB</span>
+          <span className="eq-panel-title">EQ</span>
         </div>
         <div className="eq-panel-actions">
           <button

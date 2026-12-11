@@ -826,8 +826,9 @@ a.btn-link.ghost:hover {
 }
 
 .visualizer.compact {
-  height: 88px;
-  border-radius: 12px;
+  height: 40px;
+  border-radius: 8px;
+  box-shadow: none;
 }
 
 .manage-page {
@@ -1514,6 +1515,13 @@ html[dir="rtl"] .switch.on .switch-track::after {
   min-height: 180px;
 }
 
+.network-plot.compact {
+  min-height: 0;
+  border-radius: 8px;
+  border-color: color-mix(in srgb, var(--line) 80%, transparent);
+  background: color-mix(in srgb, var(--row-bg) 70%, transparent);
+}
+
 .input-grid {
   display: flex;
   flex-wrap: wrap;
@@ -1627,21 +1635,33 @@ html[dir="rtl"] .switch.on .switch-track::after {
 .slot-listen {
   display: grid;
   gap: 0.55rem;
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .slot-listen.hot {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-color: transparent;
 }
 
-.slot-listen-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  align-items: center;
+.eq-combo-network,
+.eq-combo-viz {
+  min-width: 0;
+}
+
+.eq-combo-viz .visualizer {
+  border: 0;
+  border-radius: 8px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--viz-top) 80%, transparent),
+    color-mix(in srgb, var(--viz-bottom) 60%, transparent)
+  );
+}
+
+.eq-combo .eq-panel-head {
+  margin-top: 0.1rem;
 }
 
 .slot-listen-actions {

@@ -4,6 +4,7 @@ import { createEqGraph, loadEqGains } from "../eqGraph.js";
 import { startWhep } from "../whep.js";
 import AudioVisualizer from "./AudioVisualizer.jsx";
 import EqualizerPanel from "./EqualizerPanel.jsx";
+import NetworkPlot from "./NetworkPlot.jsx";
 
 /** Base delay after WHEP drop while the slot is still actually streaming. */
 const RECONNECT_MS = 2500;
@@ -49,7 +50,6 @@ function noiseLabel(level) {
 export default function SlotListenPanel({
   publisherId,
   slot,
-  label,
   active,
   deviceError = "",
   gain: gainProp = 1,
@@ -58,6 +58,7 @@ export default function SlotListenPanel({
   noiseBusy = false,
   onNoiseFilterChange,
   onNoiseFilterCommit,
+  telemetry = [],
 }) {
   const [stream, setStream] = useState(null);
   const [status, setStatus] = useState("idle");
@@ -393,28 +394,29 @@ export default function SlotListenPanel({
       ? "گوش دادن وقتی فعال است که وضعیت واقعی اسلات استریم باشد"
       : undefined;
 
+  const slotTelemetry = Array.isArray(telemetry)
+    ? telemetry.filter((point) => Number(point.slot ?? 0) === Number(slot))
+    : [];
+
   return (
     <div className={`slot-listen ${live ? "hot" : ""}`}>
-      <div className="slot-listen-head">
-        <strong>گوش دادن{label ? ` · ${label}` : ""}</strong>
-        <span className={`live-pill ${live ? "hot" : ""}`}>
-          {status === "connecting"
-            ? "اتصال…"
-            : live
-              ? "در حال پخش"
-              : active
-                ? "آماده"
-                : "استریم خاموش"}
-        </span>
-      </div>
-      <AudioVisualizer
-        stream={null}
-        analyser={analyser}
-        active={Boolean(analyser)}
-        compact
-      />
       <audio ref={audioElRef} autoPlay playsInline muted />
-      <EqualizerPanel eqRef={eqRef} enabled={eqEnabled} graphKey={eqGraphKey} />
+      <EqualizerPanel
+        eqRef={eqRef}
+        enabled={eqEnabled}
+        graphKey={eqGraphKey}
+        network={
+          <NetworkPlot telemetry={slotTelemetry} height={48} compact />
+        }
+        visualizer={
+          <AudioVisualizer
+            stream={null}
+            analyser={analyser}
+            active={Boolean(analyser)}
+            compact
+          />
+        }
+      />
       <div className="slot-listen-levels">
         <label className="slot-level">
           <span className="slot-level-label">

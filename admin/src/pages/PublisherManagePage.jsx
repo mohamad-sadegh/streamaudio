@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Publishers } from "../api.js";
-import NetworkPlot from "../components/NetworkPlot.jsx";
 import ScheduleSetupModal from "../components/ScheduleSetupModal.jsx";
 import SlotListenPanel from "../components/SlotListenPanel.jsx";
 
@@ -44,7 +43,6 @@ export default function PublisherManagePage() {
   const [slotBusy, setSlotBusy] = useState(null);
   const [draftDeviceIds, setDraftDeviceIds] = useState([]);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [networkOpen, setNetworkOpen] = useState(false);
   const unlockRef = useRef(null);
 
   const refresh = useCallback(async () => {
@@ -318,7 +316,6 @@ export default function PublisherManagePage() {
       <header className="page-header">
         <div>
           <h1>{publisher.label || publisher.username}</h1>
-          <p className="mono muted small manage-path">{publisher.streamPath}</p>
         </div>
         <div className="page-header-actions">
           {!publisher.enabled ? <span className="tag warn">غیرفعال</span> : null}
@@ -580,7 +577,6 @@ export default function PublisherManagePage() {
                   <SlotListenPanel
                     publisherId={publisher.id}
                     slot={item.slot}
-                    label={item.label}
                     active={actualStream}
                     deviceError={actual?.error || ""}
                     gain={item.gain ?? 1}
@@ -589,6 +585,7 @@ export default function PublisherManagePage() {
                     noiseBusy={noiseBusy}
                     onNoiseFilterChange={onNoiseFilterChange}
                     onNoiseFilterCommit={setNoiseFilterLevel}
+                    telemetry={publisher.telemetry || []}
                   />
                 </article>
               );
@@ -596,18 +593,6 @@ export default function PublisherManagePage() {
           </div>
         </section>
       ) : null}
-
-      <details
-        className="manage-accordion"
-        open={networkOpen}
-        onToggle={(e) => setNetworkOpen(e.currentTarget.open)}
-      >
-        <summary>وضعیت شبکه</summary>
-        <div className="manage-accordion-body">
-          <p className="muted small">نرخ ارسال زنده از گوشی</p>
-          <NetworkPlot telemetry={publisher.telemetry || []} height={90} />
-        </div>
-      </details>
 
       <ScheduleSetupModal
         open={scheduleOpen}
