@@ -764,14 +764,23 @@ async def list_publisher_files(
         """,
         (publisher_id,),
     )
-    connected = bool(existing.get("device_connected")) and hub.is_connected(publisher_id)
-    if connected:
-        phone_entry = device_state.get_phone_files(publisher_id)
-        # Nudge phone to refresh inventory if we have none yet.
-        if not phone_entry.get("files") and phone_entry.get("reportedAt") is None:
-            await hub.push_request_phone_files(publisher_id)
-    else:
-        phone_entry = {"files": [], "reportedAt": None}
+    # Live hub membership is the source of truth (DB flag can lag during upload).
+    connected = hub.is_connected(publisher_id)
+    if connected and not existing.get("device_connected"):
+        # Heal stale DB flag so the rest of the admin UI stays green.
+        await db.execute(
+            """
+            UPDATE publishers
+            SET device_connected = TRUE, device_last_seen_at = NOW()
+            WHERE id = %s
+            """,
+            (publisher_id,),
+        )
+    # Keep last phone inventory even if briefly disconnected — clearing it made
+    # sync appear to fail and forced useless re-fetches.
+    phone_entry = device_state.get_phone_files(publisher_id)
+    if connected and not phone_entry.get("files") and phone_entry.get("reportedAt") is None:
+        await hub.push_request_phone_files(publisher_id)
     return {
         "files": _merge_publisher_files(rows, phone_entry),
         "deviceConnected": connected,

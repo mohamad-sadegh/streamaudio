@@ -278,7 +278,8 @@ async def device_ws(ws: WebSocket) -> None:
     finally:
         await hub.disconnect(publisher_id, ws)
         if not hub.is_connected(publisher_id):
-            device_state.clear_phone_files(publisher_id)
+            # Keep phone file cache — reconnect often follows within seconds and
+            # wiping inventory made admin sync throw "دستگاه قطع شد".
             await db.execute(
                 """
                 UPDATE publishers

@@ -47,10 +47,9 @@ class ControlHub:
             await ws.send_text(json.dumps(payload, ensure_ascii=False))
             return True
         except Exception as err:  # noqa: BLE001
+            # Do NOT drop the socket on a single send failure — that made the admin
+            # panel report "دستگاه قطع شد" while the phone was mid-upload.
             logger.warning("Device send failed for %s: %s", publisher_id, err)
-            async with self._lock:
-                if self._sockets.get(publisher_id) is ws:
-                    self._sockets.pop(publisher_id, None)
             return False
 
     async def push_desired(self, publisher_id: str, mode: str) -> bool:

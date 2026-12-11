@@ -3,9 +3,12 @@ import { Publishers } from "../api.js";
 import { formatDateTime } from "../formatDate.js";
 
 const TEHRAN = "Asia/Tehran";
-const FETCH_POLL_MS = 500;
-const FETCH_TIMEOUT_MS = 3 * 60_000;
-const FETCH_NUDGE_MS = 8_000;
+const FETCH_POLL_MS = 400;
+const FETCH_TIMEOUT_MS = 2 * 60_000;
+/** Re-nudge only if the first upload likely stalled — avoid piling duplicate fetches. */
+const FETCH_NUDGE_MS = 15_000;
+/** Brief WS blips during upload must not abort the wait. */
+const DISCONNECT_GRACE_MS = 25_000;
 
 function formatBytes(n) {
   const v = Number(n) || 0;
@@ -353,6 +356,7 @@ export default function FileManager({ publisherId = null }) {
     const deadline = startedAt + FETCH_TIMEOUT_MS;
     let attempt = 0;
     let lastNudge = startedAt;
+    let disconnectedSince = null;
     let ready = [];
     while (Date.now() < deadline) {
       attempt += 1;
@@ -376,11 +380,21 @@ export default function FileManager({ publisherId = null }) {
         percent: syncPercent,
       });
       if (ready.length >= wanted.size) return ready;
-      if (!data.deviceConnected) {
-        throw new Error("دستگاه قطع شد؛ دریافت فایل کامل نشد");
+
+      if (data.deviceConnected) {
+        disconnectedSince = null;
+      } else {
+        if (disconnectedSince == null) disconnectedSince = Date.now();
+        // Upload can briefly look offline; only fail after a sustained disconnect.
+        if (Date.now() - disconnectedSince >= DISCONNECT_GRACE_MS) {
+          throw new Error("دستگاه قطع شد؛ دریافت فایل کامل نشد");
+        }
       }
-      // Re-nudge the phone periodically — WorkManager / OEM delays are common.
-      if (Date.now() - lastNudge >= FETCH_NUDGE_MS) {
+
+      if (
+        data.deviceConnected &&
+        Date.now() - lastNudge >= FETCH_NUDGE_MS
+      ) {
         lastNudge = Date.now();
         try {
           await Publishers.fetchFiles(activePublisherId, fetchNames);
