@@ -517,24 +517,6 @@ export default function PublisherManagePage() {
                   key={item.slot}
                   className={`slot-card ${live ? "live" : ""}`}
                 >
-                  <div className="slot-card-head">
-                    <div className="slot-card-title">
-                      <span className={`dot ${live ? "on" : ""}`} />
-                      <div>
-                        <strong>
-                          اسلات {item.slot} · {item.label || item.deviceId}
-                        </strong>
-                        <p className="muted small slot-card-modes">
-                          مطلوب {modeLabel(item.desiredMode)} · واقعی{" "}
-                          {modeLabel(actualMode)}
-                        </p>
-                      </div>
-                    </div>
-                    <span className={`live-pill ${live ? "hot" : ""}`}>
-                      {live ? "فعال" : "آماده"}
-                    </span>
-                  </div>
-
                   {actual?.error ? (
                     <p className="error small">{actual.error}</p>
                   ) : null}
@@ -559,6 +541,28 @@ export default function PublisherManagePage() {
                     onStream={() => setSlotMode(item.slot, "streaming")}
                     onRecord={() => setSlotMode(item.slot, "recording")}
                     onStop={() => setSlotMode(item.slot, "idle")}
+                    renderHeader={({ listenButton }) => (
+                      <div className="slot-card-head">
+                        <div className="slot-card-title">
+                          <span className={`dot ${live ? "on" : ""}`} />
+                          <div>
+                            <strong>
+                              اسلات {item.slot} · {item.label || item.deviceId}
+                            </strong>
+                            <p className="muted small slot-card-modes">
+                              مطلوب {modeLabel(item.desiredMode)} · واقعی{" "}
+                              {modeLabel(actualMode)}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="slot-card-status">
+                          <span className={`live-pill ${live ? "hot" : ""}`}>
+                            {live ? "فعال" : "آماده"}
+                          </span>
+                          {listenButton}
+                        </div>
+                      </div>
+                    )}
                   />
                 </article>
               );

@@ -1595,6 +1595,49 @@ html[dir="rtl"] .switch.on .switch-track::after {
   margin: 0.2rem 0 0;
 }
 
+.slot-card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.slot-listen-toggle {
+  width: 1.85rem;
+  height: 1.85rem;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.slot-listen-toggle:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-2);
+}
+
+.slot-listen-toggle.hot,
+.slot-listen-toggle:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.slot-listen-toggle.listening {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--line));
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel));
+}
+
+.slot-listen-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .slot-actions {
   display: flex;
   flex-wrap: wrap;

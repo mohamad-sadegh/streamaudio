@@ -67,6 +67,7 @@ export default function SlotListenPanel({
   onStream,
   onRecord,
   onStop,
+  renderHeader,
 }) {
   const [stream, setStream] = useState(null);
   const [status, setStatus] = useState("idle");
@@ -406,8 +407,30 @@ export default function SlotListenPanel({
     ? telemetry.filter((point) => Number(point.slot ?? 0) === Number(slot))
     : [];
 
+  const listenButton =
+    active || streamOn ? (
+      <button
+        type="button"
+        className={`slot-listen-toggle${wantListen ? " listening" : ""}${live ? " hot" : ""}`}
+        onClick={wantListen ? stopListening : startListening}
+        disabled={!wantListen && (!active || Boolean(deviceError))}
+        title={
+          wantListen
+            ? "توقف گوش دادن"
+            : listenBlockedReason || "شروع گوش دادن"
+        }
+        aria-label={wantListen ? "توقف گوش دادن" : "شروع گوش دادن"}
+      >
+        <span aria-hidden>{wantListen ? "⏹" : "▶"}</span>
+      </button>
+    ) : null;
+
   return (
-    <div className={`slot-listen ${live ? "hot" : ""}`}>
+    <>
+      {typeof renderHeader === "function"
+        ? renderHeader({ listenButton })
+        : null}
+      <div className={`slot-listen ${live ? "hot" : ""}`}>
       <audio ref={audioElRef} autoPlay playsInline muted />
       <EqualizerPanel
         eqRef={eqRef}
@@ -423,22 +446,6 @@ export default function SlotListenPanel({
             >
               استریم
             </button>
-            {active || streamOn ? (
-              <button
-                type="button"
-                className={`slot-btn slot-btn-icon${wantListen ? " active listening" : ""}`}
-                onClick={wantListen ? stopListening : startListening}
-                disabled={!wantListen && (!active || Boolean(deviceError))}
-                title={
-                  wantListen
-                    ? "توقف گوش دادن"
-                    : listenBlockedReason || "شروع گوش دادن"
-                }
-                aria-label={wantListen ? "توقف گوش دادن" : "شروع گوش دادن"}
-              >
-                <span aria-hidden>{wantListen ? "⏹" : "▶"}</span>
-              </button>
-            ) : null}
             <button
               type="button"
               className={recordingOn ? "slot-btn active" : "slot-btn"}
@@ -529,5 +536,6 @@ export default function SlotListenPanel({
       {deviceError ? <p className="error small">{deviceError}</p> : null}
       {!deviceError && error ? <p className="error small">{error}</p> : null}
     </div>
+    </>
   );
 }
