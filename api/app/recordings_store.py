@@ -200,6 +200,20 @@ def delete_file(rel_path: str) -> None:
         path.unlink(missing_ok=True)
 
 
+def delete_files(rel_paths: list[str]) -> int:
+    """Best-effort unlink for many recordings. Returns how many paths were removed."""
+    removed = 0
+    for rel in rel_paths:
+        try:
+            path = absolute_path(rel)
+        except ValueError:
+            continue
+        if path.is_file():
+            path.unlink(missing_ok=True)
+            removed += 1
+    return removed
+
+
 def remove_publisher_files(publisher_id: str) -> None:
     path = recordings_root() / str(publisher_id)
     if path.is_dir():

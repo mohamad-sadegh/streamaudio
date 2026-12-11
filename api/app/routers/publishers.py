@@ -33,7 +33,7 @@ from app.publisher_inputs import (
     slot_stream_path,
     validate_selected_inputs,
 )
-from app.recordings_store import absolute_path, delete_file, remove_publisher_files
+from app.recordings_store import absolute_path, delete_file, delete_files, remove_publisher_files
 from app.routers.device import set_desired_mode, set_selected_inputs, set_slot_desired_mode
 from app.schedules import (
     parse_recording_schedule,
@@ -726,6 +726,10 @@ class FetchPhoneFilesBody(BaseModel):
     filenames: list[str] = Field(default_factory=list, max_length=100)
 
 
+class DeleteFilesBody(BaseModel):
+    fileIds: list[str] = Field(default_factory=list, max_length=500)
+
+
 @router.get("/api/publishers/{publisher_id}/files")
 async def list_publisher_files(
     publisher_id: str, _admin: dict = Depends(require_admin)
@@ -950,7 +954,62 @@ async def delete_publisher_file(
         (file_id,),
     )
     delete_file(row["rel_path"])
-    return {"ok": True}
+    return {"ok": True, "deleted": 1}
+
+
+@router.post("/api/publishers/{publisher_id}/files/delete")
+async def delete_publisher_files_bulk(
+    publisher_id: str,
+    body: DeleteFilesBody,
+    _admin: dict = Depends(require_admin),
+):
+    """Delete many server recordings in one round-trip (DB + disk)."""
+    existing = await db.fetch_one(
+        "SELECT id FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+
+    ids: list[str] = []
+    seen: set[str] = set()
+    for raw in body.fileIds:
+        file_id = str(raw or "").strip()
+        if not file_id or file_id in seen:
+            continue
+        seen.add(file_id)
+        ids.append(file_id)
+        if len(ids) >= 500:
+            break
+    if not ids:
+        raise HTTPException(status_code=400, detail="هیچ فایلی انتخاب نشده")
+
+    placeholders = ", ".join(["%s"] * len(ids))
+    rows = await db.fetch_all(
+        f"""
+        SELECT id, rel_path
+        FROM recording_files
+        WHERE publisher_id = %s AND id IN ({placeholders})
+        """,
+        (publisher_id, *ids),
+    )
+    if not rows:
+        return {"ok": True, "deleted": 0}
+
+    deleted_ids = [str(r["id"]) for r in rows]
+    rel_paths = [str(r["rel_path"]) for r in rows if r.get("rel_path")]
+    del_placeholders = ", ".join(["%s"] * len(deleted_ids))
+
+    await db.execute(
+        f"""
+        DELETE FROM recording_files
+        WHERE publisher_id = %s AND id IN ({del_placeholders})
+        """,
+        (publisher_id, *deleted_ids),
+    )
+    # Unlink on disk after DB commit — keep API response fast.
+    delete_files(rel_paths)
+    return {"ok": True, "deleted": len(deleted_ids)}
 
 
 @router.delete("/api/publishers/{publisher_id}")

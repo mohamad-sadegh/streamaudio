@@ -4,7 +4,8 @@ import { formatDateTime } from "../formatDate.js";
 
 const TEHRAN = "Asia/Tehran";
 const FETCH_POLL_MS = 1500;
-const FETCH_TIMEOUT_MS = 120_000;
+const FETCH_TIMEOUT_MS = 5 * 60_000;
+const FETCH_NUDGE_MS = 20_000;
 
 function formatBytes(n) {
   const v = Number(n) || 0;
@@ -310,23 +311,30 @@ export default function FileManager({ publisherId = null }) {
     });
   }
 
-  async function waitUntilOnServer(logicalNames, onTick) {
+  async function waitUntilOnServer(logicalNames, fetchNames, onTick) {
     const wanted = new Set(
       logicalNames.map((n) => String(n || "").replace(/\.sae$/i, "")).filter(Boolean),
     );
     if (wanted.size === 0) return [];
-    const deadline = Date.now() + FETCH_TIMEOUT_MS;
+    const startedAt = Date.now();
+    const deadline = startedAt + FETCH_TIMEOUT_MS;
     let attempt = 0;
+    let lastNudge = startedAt;
+    let ready = [];
     while (Date.now() < deadline) {
       attempt += 1;
       const data = await Publishers.listFiles(activePublisherId);
       setFiles(data.files || []);
       setDeviceConnected(Boolean(data.deviceConnected));
       setPhoneReportedAt(data.phoneReportedAt ?? null);
-      const ready = (data.files || []).filter(
-        (f) => wanted.has(logicalName(f)) && f.id,
-      );
-      const elapsed = Date.now() - (deadline - FETCH_TIMEOUT_MS);
+      ready = (data.files || []).filter((f) => {
+        const logical = logicalName(f);
+        return (
+          Boolean(f.id) &&
+          [...wanted].some((w) => w.toLowerCase() === logical.toLowerCase())
+        );
+      });
+      const elapsed = Date.now() - startedAt;
       const syncPercent = Math.min(90, Math.round((elapsed / FETCH_TIMEOUT_MS) * 90));
       onTick?.({
         ready: ready.length,
@@ -338,9 +346,23 @@ export default function FileManager({ publisherId = null }) {
       if (!data.deviceConnected) {
         throw new Error("دستگاه قطع شد؛ دریافت فایل کامل نشد");
       }
+      // Re-nudge the phone periodically — WorkManager / OEM delays are common.
+      if (Date.now() - lastNudge >= FETCH_NUDGE_MS) {
+        lastNudge = Date.now();
+        try {
+          await Publishers.fetchFiles(activePublisherId, fetchNames);
+        } catch {
+          /* keep waiting; next poll may still succeed */
+        }
+      }
       await sleep(FETCH_POLL_MS);
     }
-    throw new Error("زمان دریافت فایل از گوشی به پایان رسید");
+    if (ready.length > 0) {
+      return ready;
+    }
+    throw new Error(
+      `زمان دریافت فایل از گوشی به پایان رسید (${wanted.size.toLocaleString("fa-IR")} فایل)`,
+    );
   }
 
   /** Ensure files exist on server (fetch from phone when needed). Returns files with ids. */
@@ -380,6 +402,7 @@ export default function FileManager({ publisherId = null }) {
     await Publishers.fetchFiles(activePublisherId, names);
     const ready = await waitUntilOnServer(
       needFetch.map((f) => f.filename || f.phoneFilename),
+      names,
       (tick) => {
         onProgress?.({
           phase: "phone",
@@ -389,10 +412,14 @@ export default function FileManager({ publisherId = null }) {
         });
       },
     );
-    const byLogical = new Map(ready.map((f) => [logicalName(f), f]));
+    const byLogical = new Map(
+      ready.map((f) => [logicalName(f).toLowerCase(), f]),
+    );
     const merged = [
       ...already,
-      ...needFetch.map((f) => byLogical.get(logicalName(f))).filter(Boolean),
+      ...needFetch
+        .map((f) => byLogical.get(logicalName(f).toLowerCase()))
+        .filter(Boolean),
     ];
     if (merged.length === 0) {
       throw new Error("فایل پس از همگام‌سازی روی سرور پیدا نشد");
@@ -566,7 +593,7 @@ export default function FileManager({ publisherId = null }) {
     }
   }
 
-  async function removeFiles(list) {
+  async function removeFiles(list, { confirmLabel } = {}) {
     if (!activePublisherId || list.length === 0) return;
     const deletable = list.filter((f) => f.id);
     if (deletable.length === 0) {
@@ -574,24 +601,69 @@ export default function FileManager({ publisherId = null }) {
       return;
     }
     const label =
-      deletable.length === 1
+      confirmLabel ||
+      (deletable.length === 1
         ? "این فایل از سرور حذف شود؟"
-        : `${deletable.length.toLocaleString("fa-IR")} فایل از سرور حذف شوند؟`;
+        : `${deletable.length.toLocaleString("fa-IR")} فایل از سرور حذف شوند؟`);
     if (!confirm(label)) return;
+
+    const ids = deletable.map((f) => f.id);
+    const idSet = new Set(ids);
+    // Optimistic UI — remove from list immediately, then confirm with API.
+    const previous = files;
+    setFiles((current) =>
+      current.map((f) => {
+        if (!f.id || !idSet.has(f.id)) return f;
+        if (f.onPhone || f.location === "phone" || f.location === "both") {
+          return {
+            ...f,
+            id: null,
+            onServer: false,
+            location: "phone",
+            uploadedAt: null,
+          };
+        }
+        return null;
+      }).filter(Boolean),
+    );
+    if (deletable.some((file) => file.id === playingId)) setPlayingId(null);
+    setSelected([]);
+
     setBusy(true);
     setError("");
     try {
-      for (const file of deletable) {
-        await Publishers.deleteFile(activePublisherId, file.id);
-      }
-      if (deletable.some((file) => file.id === playingId)) setPlayingId(null);
-      setSelected([]);
+      await Publishers.deleteFiles(activePublisherId, ids);
       await load();
     } catch (err) {
-      setError(err.message);
+      setFiles(previous);
+      setError(err.message || "حذف ناموفق بود");
+      await load().catch(() => {});
     } finally {
       setBusy(false);
     }
+  }
+
+  async function removeOne(file) {
+    if (!file?.id) {
+      setError("فقط فایل‌های روی سرور را می‌توان حذف کرد");
+      return;
+    }
+    await removeFiles([file]);
+  }
+
+  async function removeDayFolder(dayKey) {
+    if (!activePublisherId) return;
+    const dayFiles = files.filter(
+      (file) => tehranDayKey(file.startedAt, file.filename) === dayKey,
+    );
+    const deletable = dayFiles.filter((f) => f.id);
+    if (deletable.length === 0) {
+      setError("در این پوشه فایل روی سرور نیست");
+      return;
+    }
+    await removeFiles(deletable, {
+      confirmLabel: `پوشه «${dayLabel(dayKey)}» — ${deletable.length.toLocaleString("fa-IR")} فایل از سرور حذف شوند؟`,
+    });
   }
 
   const atRoot = !activePublisherId;
@@ -782,20 +854,42 @@ export default function FileManager({ publisherId = null }) {
         ) : null}
 
         {!atRoot && day === null
-          ? filteredDays.map((item) => (
-              <button
-                key={item.key || "none"}
-                type="button"
-                className="fm-row"
-                onClick={() => openDay(item.key)}
-              >
-                <FolderIcon />
-                <span className="fm-name">{dayLabel(item.key)}</span>
-                <span className="fm-meta muted small">
-                  {item.count.toLocaleString("fa-IR")} فایل · {formatBytes(item.bytes)}
-                </span>
-              </button>
-            ))
+          ? filteredDays.map((item) => {
+              const dayFiles = files.filter(
+                (file) => tehranDayKey(file.startedAt, file.filename) === item.key,
+              );
+              const canDeleteDay = dayFiles.some((f) => f.id);
+              return (
+                <div key={item.key || "none"} className="fm-row folder-row" role="listitem">
+                  <button
+                    type="button"
+                    className="fm-row-main"
+                    onClick={() => openDay(item.key)}
+                  >
+                    <FolderIcon />
+                    <span className="fm-name">{dayLabel(item.key)}</span>
+                    <span className="fm-meta muted small">
+                      {item.count.toLocaleString("fa-IR")} فایل · {formatBytes(item.bytes)}
+                    </span>
+                  </button>
+                  <span className="fm-row-actions">
+                    <button
+                      type="button"
+                      className="danger fm-row-btn"
+                      disabled={anyBusy || !canDeleteDay}
+                      title={
+                        canDeleteDay
+                          ? "حذف فایل‌های این پوشه از سرور"
+                          : "فایلی روی سرور نیست"
+                      }
+                      onClick={() => removeDayFolder(item.key)}
+                    >
+                      حذف
+                    </button>
+                  </span>
+                </div>
+              );
+            })
           : null}
 
         {day !== null && filteredFiles.length === 0 ? (
@@ -847,6 +941,15 @@ export default function FileManager({ publisherId = null }) {
                       onClick={() => downloadOne(file)}
                     >
                       دانلود
+                    </button>
+                    <button
+                      type="button"
+                      className="danger fm-row-btn"
+                      disabled={anyBusy || !file.id}
+                      title={file.id ? "حذف از سرور" : "فقط روی گوشی — قابل حذف از سرور نیست"}
+                      onClick={() => removeOne(file)}
+                    >
+                      حذف
                     </button>
                   </span>
                 </div>

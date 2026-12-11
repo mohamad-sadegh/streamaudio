@@ -3240,6 +3240,34 @@ audio {
   cursor: pointer;
 }
 
+.fm-row.folder-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0;
+  gap: 0;
+}
+
+.fm-row-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  padding: 0.7rem 0.95rem;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.fm-row.folder-row .fm-row-actions {
+  padding-inline-end: 0.75rem;
+}
+
 .fm-row:hover,
 .fm-row.selected {
   background: var(--row-bg);
