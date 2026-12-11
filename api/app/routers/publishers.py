@@ -803,10 +803,15 @@ async def fetch_publisher_files(
         if not name or ".." in name or "/" in name or "\\" in name:
             continue
         lower = name.lower()
-        if not (lower.endswith(".m4a") or lower.endswith(".m4a.sae")):
-            # Accept logical names without extension from UI
-            if "." not in name:
-                continue
+        # Accept .m4a / .m4a.sae, or bare logical names (append .m4a).
+        if lower.endswith(".m4a.sae"):
+            pass
+        elif lower.endswith(".m4a"):
+            pass
+        elif "." not in name:
+            name = f"{name}.m4a"
+            lower = name.lower()
+        else:
             continue
         names.append(name[:240])
         # Also ask for sealed sibling so phone can match either form.

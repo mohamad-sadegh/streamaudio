@@ -3202,6 +3202,19 @@ audio {
   text-overflow: ellipsis;
 }
 
+.fm-name-inline {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.fm-name-inline .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .fm-sub {
   display: block;
   margin-top: 0.15rem;
@@ -3209,6 +3222,29 @@ audio {
 
 .fm-meta {
   text-align: end;
+  white-space: nowrap;
+}
+
+.fm-size-badge {
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--muted, #6b7280);
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--line) 35%, transparent);
+}
+
+.fm-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.fm-row-btn {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.78rem;
   white-space: nowrap;
 }
 

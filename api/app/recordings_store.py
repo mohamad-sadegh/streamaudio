@@ -16,10 +16,44 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 SAFE_NAME_RE = re.compile(r"^[\w.\-]+$", re.UNICODE)
+# New: EX1_05.08.24_16.45.m4a (Jalali YY.MM.DD_HH.MM)
+SEGMENT_JALALI_RE = re.compile(
+    r"^(?P<label>.+)_(?P<yy>\d{2})\.(?P<jm>\d{2})\.(?P<jd>\d{2})_(?P<hh>\d{2})\.(?P<mm>\d{2})\.m4a$",
+    re.IGNORECASE,
+)
+# Legacy: Label_2024-08-24_16-45_17-00.m4a
 SEGMENT_META_RE = re.compile(
     r"^(?P<label>.+)_(?P<date>\d{4}-\d{2}-\d{2})_(?P<start>\d{2}-\d{2})_(?P<end>\d{2}-\d{2})\.m4a$",
     re.IGNORECASE,
 )
+
+
+def _jalali_to_gregorian(jy: int, jm: int, jd: int) -> tuple[int, int, int]:
+    """Convert Jalali Y/M/D to Gregorian Y/M/D (same algorithm as Android JalaliDate)."""
+    jy2 = jy + 1595
+    days = -355668 + (365 * jy2) + ((jy2 // 33) * 8) + (((jy2 % 33) + 3) // 4) + jd
+    days += (jm - 1) * 31 if jm < 7 else ((jm - 7) * 30 + 186)
+    gy = 400 * (days // 146097)
+    days %= 146097
+    if days > 36524:
+        days -= 1
+        gy += 100 * (days // 36524)
+        days %= 36524
+        if days >= 365:
+            days += 1
+    gy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        gy += (days - 1) // 365
+        days = (days - 1) % 365
+    gd = days + 1
+    leap = (gy % 4 == 0 and gy % 100 != 0) or gy % 400 == 0
+    sal_a = [0, 31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    gm = 0
+    while gm < 13 and gd > sal_a[gm]:
+        gd -= sal_a[gm]
+        gm += 1
+    return gy, gm, gd
 
 
 def recordings_root() -> Path:
@@ -62,6 +96,21 @@ def manifest_filename(filename: str, rel_path: str, encrypted: bool) -> str:
 
 
 def parse_segment_times(filename: str) -> tuple[datetime | None, datetime | None]:
+    jalali = SEGMENT_JALALI_RE.match(filename)
+    if jalali:
+        try:
+            yy = int(jalali.group("yy"))
+            jm = int(jalali.group("jm"))
+            jd = int(jalali.group("jd"))
+            hh = int(jalali.group("hh"))
+            mm = int(jalali.group("mm"))
+            jy = 1400 + yy if yy < 100 else yy
+            gy, gm, gd = _jalali_to_gregorian(jy, jm, jd)
+            started = datetime(gy, gm, gd, hh, mm, 0)
+            return started, started
+        except ValueError:
+            return None, None
+
     match = SEGMENT_META_RE.match(filename)
     if not match:
         return None, None

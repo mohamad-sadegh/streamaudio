@@ -38,6 +38,29 @@ function sameIdSet(a, b) {
   return left.every((id, i) => id === right[i]);
 }
 
+/** Builtin mic → IN; externals → EX1, EX2, … (matches phone labels). */
+function shortInputLabel(device, externalIndex) {
+  const id = Number(device?.id);
+  const type = Number(device?.type);
+  // Android AudioDeviceInfo.TYPE_BUILTIN_MIC = 15; virtual default id = -1
+  if (id === -1 || type === 15) return "IN";
+  return `EX${externalIndex}`;
+}
+
+function withShortLabels(devices) {
+  let externalIndex = 0;
+  return (devices || []).map((device) => {
+    const id = Number(device?.id);
+    const type = Number(device?.type);
+    const builtin = id === -1 || type === 15;
+    if (builtin) {
+      return { ...device, label: "IN" };
+    }
+    externalIndex += 1;
+    return { ...device, label: `EX${externalIndex}` };
+  });
+}
+
 export default function PublisherManagePage() {
   const { id } = useParams();
   const [publisher, setPublisher] = useState(null);
@@ -95,12 +118,14 @@ export default function PublisherManagePage() {
 
   const available = useMemo(() => {
     const live = publisher?.availableInputs || [];
-    if (live.length > 0) return live;
-    return (publisher?.selectedInputs || []).map((s) => ({
-      id: s.deviceId,
-      label: s.label || `ورودی ${s.deviceId}`,
-      type: 0,
-    }));
+    if (live.length > 0) return withShortLabels(live);
+    return withShortLabels(
+      (publisher?.selectedInputs || []).map((s) => ({
+        id: s.deviceId,
+        label: s.label || `ورودی ${s.deviceId}`,
+        type: s.label === "IN" || Number(s.deviceId) === -1 ? 15 : 0,
+      })),
+    );
   }, [publisher?.availableInputs, publisher?.selectedInputs]);
 
   const selected = publisher?.selectedInputs || [];
@@ -121,24 +146,42 @@ export default function PublisherManagePage() {
     async (devices, currentPublisher) => {
       if (!currentPublisher || syncingInputsRef.current) return;
       const nextIds = devices.slice(0, maxInputs).map((d) => d.id);
-      const currentIds = (currentPublisher.selectedInputs || []).map((s) => s.deviceId);
-      if (sameIdSet(nextIds, currentIds)) return;
       if (nextIds.length === 0) return;
+      const current = currentPublisher.selectedInputs || [];
+      const currentIds = current.map((s) => s.deviceId);
+      const labeled = withShortLabels(
+        nextIds.map((deviceId) => {
+          const device = devices.find((d) => d.id === deviceId);
+          return {
+            id: deviceId,
+            type: device?.type ?? (Number(deviceId) === -1 ? 15 : 0),
+            label: device?.label,
+          };
+        }),
+      );
+      const idsSame = sameIdSet(nextIds, currentIds);
+      const labelsSame =
+        idsSame &&
+        nextIds.every((deviceId, index) => {
+          const want = labeled[index]?.label;
+          const prev = current.find((s) => s.deviceId === deviceId);
+          return Boolean(prev) && prev.label === want;
+        });
+      if (idsSame && labelsSame) return;
 
       syncingInputsRef.current = true;
       setBusy(true);
       setError("");
       try {
-        const prevByDevice = new Map(
-          (currentPublisher.selectedInputs || []).map((s) => [s.deviceId, s]),
-        );
+        const prevByDevice = new Map(current.map((s) => [s.deviceId, s]));
         const inputs = nextIds.map((deviceId, index) => {
           const device = devices.find((d) => d.id === deviceId);
           const prev = prevByDevice.get(deviceId);
+          const short = labeled[index]?.label || shortInputLabel(device || { id: deviceId }, index);
           return {
             deviceId,
             slot: index,
-            label: device?.label || prev?.label || `ورودی ${deviceId}`,
+            label: short,
             desiredMode: prev?.desiredMode || "idle",
             gain: prev?.gain ?? 1,
             volume: prev?.volume ?? 1,
@@ -433,9 +476,7 @@ export default function PublisherManagePage() {
                     <div className="slot-card-head">
                       <div className="slot-card-title">
                         <span className={`dot ${live ? "on" : ""}`} />
-                        <strong>
-                          اسلات {item.slot} · {item.label || item.deviceId}
-                        </strong>
+                        <strong>{item.label || `EX${item.slot + 1}`}</strong>
                       </div>
                       <div className="slot-card-status">
                         <span className={`live-pill ${live ? "hot" : ""}`}>

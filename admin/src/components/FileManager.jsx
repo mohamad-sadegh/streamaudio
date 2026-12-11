@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Publishers } from "../api.js";
-import { formatDateTime, formatTime } from "../formatDate.js";
+import { formatDateTime } from "../formatDate.js";
 
 const TEHRAN = "Asia/Tehran";
 const FETCH_POLL_MS = 1500;
@@ -13,22 +13,76 @@ function formatBytes(n) {
   return `${(v / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function partMap(parts) {
+  const map = Object.create(null);
+  for (const p of parts) {
+    if (p.type !== "literal") map[p.type] = p.value;
+  }
+  return map;
+}
+
+/** Jalali YY.MM.DD in Tehran — matches recording filename day stamp. */
+function jalaliFileDay(d) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-u-ca-persian", {
+      timeZone: TEHRAN,
+      year: "2-digit",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(d);
+    const m = partMap(parts);
+    return `${m.year}.${m.month}.${m.day}`;
+  } catch {
+    return "";
+  }
+}
+
 function tehranDayKey(value, filename) {
   const d = value ? new Date(value) : null;
   if (d && !Number.isNaN(d.getTime())) {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: TEHRAN,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(d);
+    const key = jalaliFileDay(d);
+    if (key) return key;
   }
-  const match = String(filename || "").match(/_(\d{4}-\d{2}-\d{2})_/);
-  return match ? match[1] : "";
+  const jalali = String(filename || "").match(/_(\d{2}\.\d{2}\.\d{2})_/);
+  if (jalali) return jalali[1];
+  const legacy = String(filename || "").match(/_(\d{4}-\d{2}-\d{2})_/);
+  if (legacy) {
+    const gd = new Date(`${legacy[1]}T12:00:00+03:30`);
+    if (!Number.isNaN(gd.getTime())) {
+      const key = jalaliFileDay(gd);
+      if (key) return key;
+    }
+    return legacy[1];
+  }
+  return "";
 }
+
+const JALALI_MONTHS = [
+  "فروردین",
+  "اردیبهشت",
+  "خرداد",
+  "تیر",
+  "مرداد",
+  "شهریور",
+  "مهر",
+  "آبان",
+  "آذر",
+  "دی",
+  "بهمن",
+  "اسفند",
+];
 
 function dayLabel(key) {
   if (!key) return "بدون تاریخ";
+  const jalali = String(key).match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
+  if (jalali) {
+    const yy = Number(jalali[1]);
+    const jm = Number(jalali[2]);
+    const jd = Number(jalali[3]);
+    const monthName = JALALI_MONTHS[jm - 1] || String(jm);
+    const fa = (n) => Number(n).toLocaleString("fa-IR", { useGrouping: false });
+    return `${fa(jd)} ${monthName} ${fa(1400 + yy)}`;
+  }
   const d = new Date(`${key}T12:00:00+03:30`);
   try {
     return new Intl.DateTimeFormat("fa-IR", {
@@ -53,16 +107,12 @@ function matches(text, query) {
   return String(text || "").toLowerCase().includes(query.trim().toLowerCase());
 }
 
-function locationLabel(file) {
-  if (file?.inProgress) return "در حال ضبط";
-  const loc = file?.location || (file?.onServer ? (file?.onPhone ? "both" : "server") : "phone");
-  if (loc === "both") return "هر دو";
-  if (loc === "phone") return "روی گوشی";
-  return "روی سرور";
-}
-
 function fileKey(file) {
   return file.id || `phone:${file.phoneFilename || file.filename}`;
+}
+
+function logicalName(file) {
+  return String(file?.filename || file?.phoneFilename || "").replace(/\.sae$/i, "");
 }
 
 function sleep(ms) {
@@ -83,6 +133,7 @@ export default function FileManager({ publisherId = null }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [rowBusy, setRowBusy] = useState(null);
 
   const activePublisherId = locked ? publisherId : browseId;
 
@@ -211,24 +262,11 @@ export default function FileManager({ publisherId = null }) {
     });
   }
 
-  function playFile(file) {
-    if (!activePublisherId || !file?.id) return;
-    setPlayingId(file.id);
-    setSelected([fileKey(file)]);
-  }
-
-  function triggerDownload(fileId) {
-    if (!activePublisherId || !fileId) return;
-    const link = document.createElement("a");
-    link.href = Publishers.downloadFileUrl(activePublisherId, fileId);
-    link.rel = "noopener";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  }
-
   async function waitUntilOnServer(logicalNames) {
-    const wanted = new Set(logicalNames.map((n) => String(n).replace(/\.sae$/i, "")));
+    const wanted = new Set(
+      logicalNames.map((n) => String(n || "").replace(/\.sae$/i, "")).filter(Boolean),
+    );
+    if (wanted.size === 0) return [];
     const deadline = Date.now() + FETCH_TIMEOUT_MS;
     while (Date.now() < deadline) {
       const data = await Publishers.listFiles(activePublisherId);
@@ -236,7 +274,7 @@ export default function FileManager({ publisherId = null }) {
       setDeviceConnected(Boolean(data.deviceConnected));
       setPhoneReportedAt(data.phoneReportedAt ?? null);
       const ready = (data.files || []).filter(
-        (f) => wanted.has(String(f.filename || "").replace(/\.sae$/i, "")) && f.id,
+        (f) => wanted.has(logicalName(f)) && f.id,
       );
       if (ready.length >= wanted.size) return ready;
       if (!data.deviceConnected) {
@@ -247,34 +285,108 @@ export default function FileManager({ publisherId = null }) {
     throw new Error("زمان دریافت فایل از گوشی به پایان رسید");
   }
 
+  /** Ensure files exist on server (fetch from phone when needed). Returns files with ids. */
+  async function ensureOnServer(list) {
+    if (!activePublisherId || list.length === 0) return [];
+    const needFetch = list.filter((f) => !f.id);
+    const already = list.filter((f) => f.id);
+    if (needFetch.length === 0) return already;
+
+    const blocked = needFetch.filter((f) => f.inProgress);
+    if (blocked.length > 0) {
+      throw new Error("فایل در حال ضبط است؛ پس از پایان ضبط دوباره تلاش کنید");
+    }
+    if (!deviceConnected) {
+      throw new Error("برای دانلود از گوشی، دستگاه باید آنلاین باشد");
+    }
+
+    const names = needFetch
+      .map((f) => f.phoneFilename || f.filename)
+      .filter(Boolean);
+    if (names.length === 0) {
+      throw new Error("نام فایل برای دریافت از گوشی مشخص نیست");
+    }
+
+    await Publishers.fetchFiles(activePublisherId, names);
+    const ready = await waitUntilOnServer(
+      needFetch.map((f) => f.filename || f.phoneFilename),
+    );
+    const byLogical = new Map(ready.map((f) => [logicalName(f), f]));
+    return [
+      ...already,
+      ...needFetch.map((f) => byLogical.get(logicalName(f))).filter(Boolean),
+    ];
+  }
+
+  async function triggerDownload(fileId, filename) {
+    if (!activePublisherId || !fileId) return;
+    const url = Publishers.downloadFileUrl(activePublisherId, fileId);
+    const res = await fetch(url, { credentials: "include" });
+    if (!res.ok) {
+      throw new Error(`دانلود ناموفق بود (${res.status})`);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename || "recording.m4a";
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
+  }
+
   async function downloadFiles(list) {
     if (!activePublisherId || list.length === 0) return;
     setBusy(true);
     setError("");
     try {
-      const onServer = list.filter((f) => f.id);
-      const phoneOnly = list.filter((f) => !f.id && (f.onPhone || f.location === "phone"));
-      for (const file of onServer) {
-        triggerDownload(file.id);
-      }
-      if (phoneOnly.length > 0) {
-        if (!deviceConnected) {
-          throw new Error("برای دانلود از گوشی، دستگاه باید آنلاین باشد");
-        }
-        const names = phoneOnly.map((f) => f.phoneFilename || f.filename).filter(Boolean);
-        await Publishers.fetchFiles(activePublisherId, names);
-        const ready = await waitUntilOnServer(
-          phoneOnly.map((f) => f.filename || f.phoneFilename),
-        );
-        for (const file of ready) {
-          triggerDownload(file.id);
-        }
+      const ready = await ensureOnServer(list);
+      for (const file of ready) {
+        await triggerDownload(file.id, file.filename);
+        await sleep(250);
       }
       await load();
     } catch (err) {
       setError(err.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function playFile(file) {
+    if (!activePublisherId || !file) return;
+    const key = fileKey(file);
+    setRowBusy(key);
+    setError("");
+    try {
+      const [ready] = await ensureOnServer([file]);
+      if (!ready?.id) throw new Error("فایل برای پخش آماده نشد");
+      setPlayingId(ready.id);
+      setSelected([fileKey(ready)]);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRowBusy(null);
+    }
+  }
+
+  async function downloadOne(file) {
+    if (!activePublisherId || !file) return;
+    const key = fileKey(file);
+    setRowBusy(key);
+    setError("");
+    try {
+      const [ready] = await ensureOnServer([file]);
+      if (!ready?.id) throw new Error("فایل برای دانلود آماده نشد");
+      await triggerDownload(ready.id, ready.filename);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRowBusy(null);
     }
   }
 
@@ -323,18 +435,17 @@ export default function FileManager({ publisherId = null }) {
   const atRoot = !activePublisherId;
   const canGoUp = day !== null || (!locked && Boolean(browseId));
   const crumbPublisher = locked ? "این دستگاه" : publisherTitle(publisher || { username: "دستگاه" });
-  const canPlay =
-    selectedFiles.length === 1 && Boolean(selectedFiles[0]?.id);
-  const canDelete = selectedFiles.some((f) => f.id);
+  const anyBusy = busy || Boolean(rowBusy);
+  const canDeleteSelected = selectedFiles.some((f) => f.id);
+  const canDeleteAll = filteredFiles.some((f) => f.id);
 
   return (
     <div className="fm">
       <p className="muted small fm-hint">
-        فایل‌های روی سرور و موجود روی گوشی (آنلاین). دانلود از گوشی ابتدا آن را همگام
-        می‌کند؛ پخش فقط برای فایل‌های روی سرور است.
+        فایل‌های روی سرور و گوشی. اگر فقط روی گوشی باشد، با شنیدن یا دانلود ابتدا همگام می‌شود.
       </p>
       <div className="fm-toolbar">
-        <button type="button" className="ghost" onClick={goUp} disabled={!canGoUp || busy}>
+        <button type="button" className="ghost" onClick={goUp} disabled={!canGoUp || anyBusy}>
           بازگشت
         </button>
         <nav className="fm-crumb" aria-label="مسیر">
@@ -387,7 +498,7 @@ export default function FileManager({ publisherId = null }) {
           <button
             type="button"
             className="ghost"
-            disabled={busy || !deviceConnected}
+            disabled={anyBusy || !deviceConnected}
             title={deviceConnected ? "همگام‌سازی فوری با گوشی" : "دستگاه آنلاین نیست"}
             onClick={() => syncNow()}
           >
@@ -397,7 +508,7 @@ export default function FileManager({ publisherId = null }) {
         <button
           type="button"
           className="ghost"
-          disabled={busy}
+          disabled={anyBusy}
           onClick={() => {
             setError("");
             load().catch((err) => setError(err.message));
@@ -418,34 +529,29 @@ export default function FileManager({ publisherId = null }) {
         </p>
       ) : null}
 
-      {selectedFiles.length > 0 ? (
+      {day !== null && filteredFiles.length > 0 ? (
         <div className="fm-actions">
           <span className="muted small">
-            {selectedFiles.length.toLocaleString("fa-IR")} مورد انتخاب شده
+            {filteredFiles.length.toLocaleString("fa-IR")} فایل
+            {selectedFiles.length > 0
+              ? ` · ${selectedFiles.length.toLocaleString("fa-IR")} انتخاب‌شده`
+              : ""}
           </span>
           <button
             type="button"
             className="ghost"
-            disabled={busy || !canPlay}
-            onClick={() => playFile(selectedFiles[0])}
+            disabled={anyBusy}
+            onClick={() => downloadFiles(selectedFiles.length > 0 ? selectedFiles : filteredFiles)}
           >
-            پخش
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            disabled={busy}
-            onClick={() => downloadFiles(selectedFiles)}
-          >
-            دانلود
+            {selectedFiles.length > 0 ? "دانلود انتخاب‌شده" : "دانلود همه"}
           </button>
           <button
             type="button"
             className="danger"
-            disabled={busy || !canDelete}
-            onClick={() => removeFiles(selectedFiles)}
+            disabled={anyBusy || !(selectedFiles.length > 0 ? canDeleteSelected : canDeleteAll)}
+            onClick={() => removeFiles(selectedFiles.length > 0 ? selectedFiles : filteredFiles)}
           >
-            حذف
+            {selectedFiles.length > 0 ? "حذف انتخاب‌شده" : "حذف همه"}
           </button>
         </div>
       ) : null}
@@ -516,6 +622,7 @@ export default function FileManager({ publisherId = null }) {
           ? filteredFiles.map((file) => {
               const key = fileKey(file);
               const on = selected.includes(key);
+              const thisBusy = rowBusy === key;
               return (
                 <div
                   key={key}
@@ -531,29 +638,29 @@ export default function FileManager({ publisherId = null }) {
                     aria-label={file.filename}
                   />
                   <AudioIcon />
-                  <span className="fm-name">
+                  <span className="fm-name fm-name-inline">
                     <span className="mono">{file.filename}</span>
-                    <span className="muted small fm-sub">
-                      {file.inProgress
-                        ? "بخش فعال روی گوشی"
-                        : file.startedAt || file.endedAt
-                          ? `${formatTime(file.startedAt)} – ${formatTime(file.endedAt)}`
-                          : "فقط روی گوشی"}
-                      {file.encrypted ? " · رمزشده" : ""}
-                    </span>
+                    <span className="fm-badge fm-size-badge">{formatBytes(file.sizeBytes)}</span>
                   </span>
-                  <span
-                    className={`fm-badge loc-${
-                      file.inProgress ? "progress" : file.location || "server"
-                    }`}
-                  >
-                    {locationLabel(file)}
-                  </span>
-                  <span className="fm-meta muted small">
-                    {formatBytes(file.sizeBytes)}
-                    {file.uploadedAt ? (
-                      <span className="fm-sub">{formatDateTime(file.uploadedAt)}</span>
-                    ) : null}
+                  <span className="fm-row-actions" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className="ghost fm-row-btn"
+                      disabled={anyBusy || file.inProgress}
+                      title={file.inProgress ? "در حال ضبط" : "شنیدن"}
+                      onClick={() => playFile(file)}
+                    >
+                      {thisBusy ? "…" : "شنیدن"}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost fm-row-btn"
+                      disabled={anyBusy || file.inProgress}
+                      title={file.inProgress ? "در حال ضبط" : "دانلود"}
+                      onClick={() => downloadOne(file)}
+                    >
+                      دانلود
+                    </button>
                   </span>
                 </div>
               );
