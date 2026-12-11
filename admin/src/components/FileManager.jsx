@@ -111,12 +111,58 @@ function fileKey(file) {
   return file.id || `phone:${file.phoneFilename || file.filename}`;
 }
 
+function locationLabel(file) {
+  if (file?.inProgress) return "در حال ضبط";
+  const loc = file?.location || (file?.onServer ? (file?.onPhone ? "both" : "server") : "phone");
+  if (loc === "both") return "سرور و گوشی";
+  if (loc === "phone") return "گوشی";
+  return "سرور";
+}
+
+function locationClass(file) {
+  if (file?.inProgress) return "progress";
+  const loc = file?.location || (file?.onServer ? (file?.onPhone ? "both" : "server") : "phone");
+  if (loc === "both" || loc === "phone" || loc === "server") return loc;
+  return "server";
+}
+
 function logicalName(file) {
   return String(file?.filename || file?.phoneFilename || "").replace(/\.sae$/i, "");
 }
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function saveBlob(blob, filename) {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename || "recording.m4a";
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  }
+}
+
+/** Same-origin cookie download that still works after long async waits. */
+function downloadViaIframe(url) {
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.style.display = "none";
+  iframe.src = url;
+  document.body.appendChild(iframe);
+  setTimeout(() => {
+    try {
+      iframe.remove();
+    } catch {
+      /* ignore */
+    }
+  }, 120_000);
 }
 
 export default function FileManager({ publisherId = null }) {
@@ -134,6 +180,8 @@ export default function FileManager({ publisherId = null }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [rowBusy, setRowBusy] = useState(null);
+  /** @type {[{phase:string,label:string,percent:number,detail:string}|null, Function]} */
+  const [dlProgress, setDlProgress] = useState(null);
 
   const activePublisherId = locked ? publisherId : browseId;
 
@@ -262,13 +310,15 @@ export default function FileManager({ publisherId = null }) {
     });
   }
 
-  async function waitUntilOnServer(logicalNames) {
+  async function waitUntilOnServer(logicalNames, onTick) {
     const wanted = new Set(
       logicalNames.map((n) => String(n || "").replace(/\.sae$/i, "")).filter(Boolean),
     );
     if (wanted.size === 0) return [];
     const deadline = Date.now() + FETCH_TIMEOUT_MS;
+    let attempt = 0;
     while (Date.now() < deadline) {
+      attempt += 1;
       const data = await Publishers.listFiles(activePublisherId);
       setFiles(data.files || []);
       setDeviceConnected(Boolean(data.deviceConnected));
@@ -276,6 +326,14 @@ export default function FileManager({ publisherId = null }) {
       const ready = (data.files || []).filter(
         (f) => wanted.has(logicalName(f)) && f.id,
       );
+      const elapsed = Date.now() - (deadline - FETCH_TIMEOUT_MS);
+      const syncPercent = Math.min(90, Math.round((elapsed / FETCH_TIMEOUT_MS) * 90));
+      onTick?.({
+        ready: ready.length,
+        wanted: wanted.size,
+        attempt,
+        percent: syncPercent,
+      });
       if (ready.length >= wanted.size) return ready;
       if (!data.deviceConnected) {
         throw new Error("دستگاه قطع شد؛ دریافت فایل کامل نشد");
@@ -286,7 +344,7 @@ export default function FileManager({ publisherId = null }) {
   }
 
   /** Ensure files exist on server (fetch from phone when needed). Returns files with ids. */
-  async function ensureOnServer(list) {
+  async function ensureOnServer(list, onProgress) {
     if (!activePublisherId || list.length === 0) return [];
     const needFetch = list.filter((f) => !f.id);
     const already = list.filter((f) => f.id);
@@ -300,59 +358,169 @@ export default function FileManager({ publisherId = null }) {
       throw new Error("برای دانلود از گوشی، دستگاه باید آنلاین باشد");
     }
 
-    const names = needFetch
-      .map((f) => f.phoneFilename || f.filename)
-      .filter(Boolean);
+    const names = [
+      ...new Set(
+        needFetch
+          .flatMap((f) => [f.phoneFilename, f.filename, logicalName(f)])
+          .filter(Boolean)
+          .map((n) => String(n).trim()),
+      ),
+    ];
     if (names.length === 0) {
       throw new Error("نام فایل برای دریافت از گوشی مشخص نیست");
     }
 
+    onProgress?.({
+      phase: "phone",
+      label: "دریافت از گوشی",
+      percent: 5,
+      detail: `${needFetch.length.toLocaleString("fa-IR")} فایل`,
+    });
+
     await Publishers.fetchFiles(activePublisherId, names);
     const ready = await waitUntilOnServer(
       needFetch.map((f) => f.filename || f.phoneFilename),
+      (tick) => {
+        onProgress?.({
+          phase: "phone",
+          label: "دریافت از گوشی",
+          percent: Math.max(5, tick.percent),
+          detail: `${tick.ready.toLocaleString("fa-IR")} از ${tick.wanted.toLocaleString("fa-IR")} آماده`,
+        });
+      },
     );
     const byLogical = new Map(ready.map((f) => [logicalName(f), f]));
-    return [
+    const merged = [
       ...already,
       ...needFetch.map((f) => byLogical.get(logicalName(f))).filter(Boolean),
     ];
+    if (merged.length === 0) {
+      throw new Error("فایل پس از همگام‌سازی روی سرور پیدا نشد");
+    }
+    return merged;
   }
 
-  async function triggerDownload(fileId, filename) {
+  async function triggerDownload(fileId, filename, onBytes, { afterLongWait = false } = {}) {
     if (!activePublisherId || !fileId) return;
     const url = Publishers.downloadFileUrl(activePublisherId, fileId);
+
+    // After phone sync the click gesture is gone — iframe + Content-Disposition is reliable.
+    if (afterLongWait) {
+      onBytes?.(1, 1);
+      downloadViaIframe(url);
+      await sleep(600);
+      return;
+    }
+
     const res = await fetch(url, { credentials: "include" });
     if (!res.ok) {
-      throw new Error(`دانلود ناموفق بود (${res.status})`);
+      let detail = "";
+      try {
+        const data = await res.json();
+        detail = data?.detail || data?.error || "";
+      } catch {
+        /* ignore */
+      }
+      throw new Error(detail || `دانلود ناموفق بود (${res.status})`);
     }
-    const blob = await res.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = filename || "recording.m4a";
-    link.rel = "noopener";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
+
+    const total = Number(res.headers.get("content-length")) || 0;
+    if (!res.body || !res.body.getReader) {
+      const blob = await res.blob();
+      onBytes?.(blob.size, blob.size || total);
+      if (blob.size > 0) saveBlob(blob, filename);
+      else downloadViaIframe(url);
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.byteLength;
+      onBytes?.(received, total);
+    }
+    const blob = new Blob(chunks, { type: "audio/mp4" });
+    if (blob.size <= 0) {
+      downloadViaIframe(url);
+      return;
+    }
+    try {
+      saveBlob(blob, filename || "recording.m4a");
+    } catch {
+      downloadViaIframe(url);
+    }
+  }
+
+  async function runDownloads(list, rowKey = null) {
+    if (!activePublisherId || list.length === 0) return;
+    const neededPhoneSync = list.some((f) => !f.id);
+    setBusy(true);
+    if (rowKey) setRowBusy(rowKey);
+    setError("");
+    setDlProgress({
+      phase: "prepare",
+      label: "آماده‌سازی دانلود",
+      percent: 0,
+      detail: "",
+    });
+    try {
+      const ready = await ensureOnServer(list, setDlProgress);
+      if (ready.length === 0) {
+        throw new Error("فایلی برای دانلود آماده نشد");
+      }
+      for (let i = 0; i < ready.length; i += 1) {
+        const file = ready[i];
+        setDlProgress({
+          phase: "download",
+          label: `دانلود ${file.filename || ""}`,
+          percent: Math.round((i / ready.length) * 100),
+          detail: `${(i + 1).toLocaleString("fa-IR")} از ${ready.length.toLocaleString("fa-IR")}`,
+        });
+        await triggerDownload(
+          file.id,
+          file.filename,
+          (received, total) => {
+            const filePct = total > 0 ? received / total : neededPhoneSync ? 1 : 0;
+            const overall = Math.round(((i + filePct) / ready.length) * 100);
+            setDlProgress({
+              phase: "download",
+              label: `دانلود ${file.filename || ""}`,
+              percent: Math.min(99, overall),
+              detail:
+                total > 0
+                  ? `${formatBytes(received)} / ${formatBytes(total)}`
+                  : neededPhoneSync
+                    ? "ارسال به مرورگر…"
+                    : formatBytes(received),
+            });
+          },
+          { afterLongWait: neededPhoneSync },
+        );
+        if (i < ready.length - 1) await sleep(500);
+      }
+      setDlProgress({
+        phase: "done",
+        label: "دانلود کامل شد",
+        percent: 100,
+        detail: `${ready.length.toLocaleString("fa-IR")} فایل`,
+      });
+      await load();
+      await sleep(900);
+    } catch (err) {
+      setError(err.message || "دانلود ناموفق بود");
+    } finally {
+      setBusy(false);
+      setRowBusy(null);
+      setDlProgress(null);
+    }
   }
 
   async function downloadFiles(list) {
-    if (!activePublisherId || list.length === 0) return;
-    setBusy(true);
-    setError("");
-    try {
-      const ready = await ensureOnServer(list);
-      for (const file of ready) {
-        await triggerDownload(file.id, file.filename);
-        await sleep(250);
-      }
-      await load();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+    await runDownloads(list);
   }
 
   async function playFile(file) {
@@ -360,8 +528,14 @@ export default function FileManager({ publisherId = null }) {
     const key = fileKey(file);
     setRowBusy(key);
     setError("");
+    setDlProgress({
+      phase: "phone",
+      label: "آماده‌سازی پخش",
+      percent: 0,
+      detail: file.filename || "",
+    });
     try {
-      const [ready] = await ensureOnServer([file]);
+      const [ready] = await ensureOnServer([file], setDlProgress);
       if (!ready?.id) throw new Error("فایل برای پخش آماده نشد");
       setPlayingId(ready.id);
       setSelected([fileKey(ready)]);
@@ -370,24 +544,12 @@ export default function FileManager({ publisherId = null }) {
       setError(err.message);
     } finally {
       setRowBusy(null);
+      setDlProgress(null);
     }
   }
 
   async function downloadOne(file) {
-    if (!activePublisherId || !file) return;
-    const key = fileKey(file);
-    setRowBusy(key);
-    setError("");
-    try {
-      const [ready] = await ensureOnServer([file]);
-      if (!ready?.id) throw new Error("فایل برای دانلود آماده نشد");
-      await triggerDownload(ready.id, ready.filename);
-      await load();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setRowBusy(null);
-    }
+    await runDownloads([file], fileKey(file));
   }
 
   async function syncNow() {
@@ -558,6 +720,28 @@ export default function FileManager({ publisherId = null }) {
 
       {error ? <p className="error">{error}</p> : null}
 
+      {dlProgress ? (
+        <div className="fm-dl-progress" role="status" aria-live="polite">
+          <div className="fm-dl-progress-meta">
+            <strong>{dlProgress.label}</strong>
+            <span className="muted small">
+              {dlProgress.detail}
+              {dlProgress.detail ? " · " : ""}
+              {`${Math.round(dlProgress.percent || 0).toLocaleString("fa-IR")}٪`}
+            </span>
+          </div>
+          <div
+            className={`fm-dl-bar${dlProgress.phase === "phone" ? " indeterminate" : ""}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(dlProgress.percent || 0)}
+            role="progressbar"
+          >
+            <span style={{ width: `${Math.max(4, Math.min(100, dlProgress.percent || 0))}%` }} />
+          </div>
+        </div>
+      ) : null}
+
       <div className="fm-list" role="list">
         {loading && atRoot && library.length === 0 ? (
           <p className="muted fm-empty">در حال بارگذاری…</p>
@@ -641,6 +825,9 @@ export default function FileManager({ publisherId = null }) {
                   <span className="fm-name fm-name-inline">
                     <span className="mono">{file.filename}</span>
                     <span className="fm-badge fm-size-badge">{formatBytes(file.sizeBytes)}</span>
+                    <span className={`fm-badge loc-${locationClass(file)}`}>
+                      {locationLabel(file)}
+                    </span>
                   </span>
                   <span className="fm-row-actions" onClick={(e) => e.stopPropagation()}>
                     <button
