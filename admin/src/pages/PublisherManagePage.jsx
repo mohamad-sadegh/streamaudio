@@ -305,8 +305,9 @@ export default function PublisherManagePage() {
 
   return (
     <main className="page manage-page">
-      <header className="page-header">
-        <div className="manage-title-row">
+      <header className="page-header manage-header">
+        <h1>{publisher.label || publisher.username}</h1>
+        <div className="manage-header-left">
           <section className="manage-badges" aria-label="وضعیت دستگاه">
             <article className="manage-badge">
               <span className="manage-badge-label">دستگاه</span>
@@ -333,9 +334,6 @@ export default function PublisherManagePage() {
               <span className="manage-badge-hint">{scheduleSummary(publisher)}</span>
             </button>
           </section>
-          <h1>{publisher.label || publisher.username}</h1>
-        </div>
-        <div className="page-header-actions">
           {!publisher.enabled ? <span className="tag warn">غیرفعال</span> : null}
           <div className="header-icon-group" ref={unlockRef}>
             <button
@@ -498,8 +496,7 @@ export default function PublisherManagePage() {
       </section>
 
       {!needsInitialInputs ? (
-        <section className="panel manage-ops">
-          <div className="slot-grid">
+        <section className="slot-grid" aria-label="اسلات‌ها">
             {selected.map((item) => {
               const actual = actualBySlot.get(item.slot);
               const actualMode = actual?.mode || "idle";
@@ -560,7 +557,6 @@ export default function PublisherManagePage() {
                 </article>
               );
             })}
-          </div>
         </section>
       ) : null}
 

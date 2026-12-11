@@ -879,16 +879,24 @@ a.btn-link.ghost:hover {
   gap: 1rem;
 }
 
-.manage-title-row {
-  display: flex;
-  flex-wrap: wrap;
+.manage-header {
+  width: 100%;
   align-items: center;
-  gap: 0.55rem 0.75rem;
+}
+
+.manage-header > h1 {
+  margin: 0;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
-.manage-title-row h1 {
-  margin: 0;
+.manage-header-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  min-width: 0;
 }
 
 .manage-badges {
@@ -898,21 +906,21 @@ a.btn-link.ghost:hover {
   align-items: center;
 }
 
-.manage-title-row .manage-badge {
+.manage-header .manage-badge {
   min-height: 1.55rem;
   padding: 0.15rem 0.5rem;
   font-size: 0.72rem;
 }
 
-.manage-title-row .manage-badge-label {
+.manage-header .manage-badge-label {
   font-size: 0.65rem;
 }
 
-.manage-title-row .manage-badge strong {
+.manage-header .manage-badge strong {
   font-size: 0.72rem;
 }
 
-.manage-title-row .manage-badge-hint {
+.manage-header .manage-badge-hint {
   max-width: 7.5rem;
   font-size: 0.6rem;
 }
@@ -1585,11 +1593,14 @@ html[dir="rtl"] .switch.on .switch-track::after {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
+  align-items: start;
+  width: 100%;
 }
 
 .slot-grid > .slot-card {
-  max-width: 100%;
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .slot-card {
@@ -1598,7 +1609,8 @@ html[dir="rtl"] .switch.on .switch-track::after {
   padding: 1rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--bg0);
+  background: var(--panel);
+  box-shadow: var(--shadow);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   min-width: 0;
   overflow: hidden;
