@@ -123,11 +123,10 @@ export default function PublisherManagePage() {
     publisher?.noiseFilterLevel ?? (publisher?.noiseReduction === false ? 0 : 70),
   );
 
-  async function saveInputs(nextIds, { promptSchedule = false } = {}) {
+  async function saveInputs(nextIds) {
     setBusy(true);
     setError("");
     try {
-      const hadNoInputs = (publisher?.selectedInputs || []).length === 0;
       const prevByDevice = new Map(
         (publisher?.selectedInputs || []).map((s) => [s.deviceId, s]),
       );
@@ -149,13 +148,6 @@ export default function PublisherManagePage() {
       const data = await Publishers.setInputs(id, inputs);
       setPublisher(data.publisher);
       setDraftDeviceIds(inputs.map((i) => i.deviceId));
-
-      const schedulesUnset =
-        !data.publisher?.recordingSchedule?.enabled &&
-        !data.publisher?.uploadSchedule?.enabled;
-      if (promptSchedule && hadNoInputs && inputs.length > 0 && schedulesUnset) {
-        setScheduleOpen(true);
-      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -198,7 +190,7 @@ export default function PublisherManagePage() {
       setError("حداقل یک ورودی را انتخاب کنید");
       return;
     }
-    await saveInputs(draftDeviceIds, { promptSchedule: true });
+    await saveInputs(draftDeviceIds);
   }
 
   async function setNoiseFilterLevel(level) {
@@ -547,33 +539,6 @@ export default function PublisherManagePage() {
                     <p className="error small">{actual.error}</p>
                   ) : null}
 
-                  <div className="slot-actions">
-                    <button
-                      type="button"
-                      className={streamOn ? "slot-btn active" : "slot-btn"}
-                      disabled={!canStart || streamOn}
-                      onClick={() => setSlotMode(item.slot, "streaming")}
-                    >
-                      استریم
-                    </button>
-                    <button
-                      type="button"
-                      className={recordingOn ? "slot-btn active" : "slot-btn"}
-                      disabled={!canStart || recordingOn}
-                      onClick={() => setSlotMode(item.slot, "recording")}
-                    >
-                      ضبط دستی
-                    </button>
-                    <button
-                      type="button"
-                      className="slot-btn stop"
-                      disabled={controlBusy || item.desiredMode === "idle"}
-                      onClick={() => setSlotMode(item.slot, "idle")}
-                    >
-                      توقف
-                    </button>
-                  </div>
-
                   <SlotListenPanel
                     publisherId={publisher.id}
                     slot={item.slot}
@@ -586,6 +551,14 @@ export default function PublisherManagePage() {
                     onNoiseFilterChange={onNoiseFilterChange}
                     onNoiseFilterCommit={setNoiseFilterLevel}
                     telemetry={publisher.telemetry || []}
+                    streamOn={streamOn}
+                    recordingOn={recordingOn}
+                    canStart={canStart}
+                    controlBusy={Boolean(controlBusy)}
+                    desiredIdle={item.desiredMode === "idle"}
+                    onStream={() => setSlotMode(item.slot, "streaming")}
+                    onRecord={() => setSlotMode(item.slot, "recording")}
+                    onStop={() => setSlotMode(item.slot, "idle")}
                   />
                 </article>
               );

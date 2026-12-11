@@ -59,6 +59,14 @@ export default function SlotListenPanel({
   onNoiseFilterChange,
   onNoiseFilterCommit,
   telemetry = [],
+  streamOn = false,
+  recordingOn = false,
+  canStart = false,
+  controlBusy = false,
+  desiredIdle = true,
+  onStream,
+  onRecord,
+  onStop,
 }) {
   const [stream, setStream] = useState(null);
   const [status, setStatus] = useState("idle");
@@ -405,8 +413,52 @@ export default function SlotListenPanel({
         eqRef={eqRef}
         enabled={eqEnabled}
         graphKey={eqGraphKey}
+        controls={
+          <div className="slot-actions">
+            <button
+              type="button"
+              className={streamOn ? "slot-btn active" : "slot-btn"}
+              disabled={!canStart || streamOn}
+              onClick={onStream}
+            >
+              استریم
+            </button>
+            {active || streamOn ? (
+              <button
+                type="button"
+                className={`slot-btn slot-btn-icon${wantListen ? " active listening" : ""}`}
+                onClick={wantListen ? stopListening : startListening}
+                disabled={!wantListen && (!active || Boolean(deviceError))}
+                title={
+                  wantListen
+                    ? "توقف گوش دادن"
+                    : listenBlockedReason || "شروع گوش دادن"
+                }
+                aria-label={wantListen ? "توقف گوش دادن" : "شروع گوش دادن"}
+              >
+                <span aria-hidden>{wantListen ? "⏹" : "▶"}</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={recordingOn ? "slot-btn active" : "slot-btn"}
+              disabled={!canStart || recordingOn}
+              onClick={onRecord}
+            >
+              ضبط دستی
+            </button>
+            <button
+              type="button"
+              className="slot-btn stop"
+              disabled={controlBusy || desiredIdle}
+              onClick={onStop}
+            >
+              توقف
+            </button>
+          </div>
+        }
         network={
-          <NetworkPlot telemetry={slotTelemetry} height={48} compact />
+          <NetworkPlot telemetry={slotTelemetry} height={28} compact />
         }
         visualizer={
           <AudioVisualizer
@@ -447,8 +499,7 @@ export default function SlotListenPanel({
         <label className="slot-level">
           <span className="slot-level-label">
             نویز{" "}
-            <span className="mono">
-              {noiseLabel(Number(noiseFilterLevel) || 0)} ·{" "}
+            <span className="mono" title={noiseLabel(Number(noiseFilterLevel) || 0)}>
               {Number(noiseFilterLevel) || 0}
             </span>
           </span>
@@ -474,23 +525,6 @@ export default function SlotListenPanel({
             }}
           />
         </label>
-      </div>
-      <div className="slot-listen-actions">
-        {!wantListen ? (
-          <button
-            type="button"
-            className="ghost"
-            onClick={startListening}
-            disabled={!active || Boolean(deviceError)}
-            title={listenBlockedReason}
-          >
-            شروع گوش دادن
-          </button>
-        ) : (
-          <button type="button" className="danger" onClick={stopListening}>
-            توقف گوش دادن
-          </button>
-        )}
       </div>
       {deviceError ? <p className="error small">{deviceError}</p> : null}
       {!deviceError && error ? <p className="error small">{error}</p> : null}

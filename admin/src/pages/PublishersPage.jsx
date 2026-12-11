@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Publishers } from "../api.js";
-import ScheduleSetupModal from "../components/ScheduleSetupModal.jsx";
 import SecretQrCode, { buildPublishSharePayload } from "../components/SecretQrCode.jsx";
 
 const MODE_LABELS = {
@@ -21,7 +20,6 @@ export default function PublishersPage() {
   const [label, setLabel] = useState("");
   const [error, setError] = useState("");
   const [secretReveal, setSecretReveal] = useState(null);
-  const [scheduleTarget, setScheduleTarget] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -44,7 +42,6 @@ export default function PublishersPage() {
     try {
       const data = await Publishers.create(username, label);
       setSecretReveal(data.publisher);
-      setScheduleTarget(data.publisher);
       setUsername("");
       setLabel("");
       await refresh();
@@ -221,18 +218,6 @@ export default function PublishersPage() {
           )}
         </div>
       </section>
-
-      <ScheduleSetupModal
-        open={Boolean(scheduleTarget?.id)}
-        publisherId={scheduleTarget?.id}
-        publisher={scheduleTarget}
-        title="ثبت گوشی — تنظیم ضبط و آپلود"
-        onClose={() => setScheduleTarget(null)}
-        onSaved={(next) => {
-          setScheduleTarget((prev) => (prev ? { ...prev, ...next } : next));
-          refresh().catch(() => {});
-        }}
-      />
     </main>
   );
 }
