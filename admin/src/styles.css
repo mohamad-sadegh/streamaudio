@@ -1041,6 +1041,120 @@ a.btn-link.ghost:hover {
   transform: translateY(-1px);
 }
 
+.header-icon-group {
+  position: relative;
+  display: inline-flex;
+}
+
+.lock-btn.open {
+  border-color: var(--accent);
+  background: var(--hover-bg);
+  color: var(--accent-2);
+}
+
+.unlock-popup {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  left: 0;
+  z-index: 60;
+  width: min(18rem, calc(100vw - 2rem));
+  padding: 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 0.55rem;
+}
+
+.unlock-popup-head strong {
+  display: block;
+  font-size: 0.9rem;
+}
+
+.unlock-popup-head p {
+  margin: 0.2rem 0 0;
+}
+
+.unlock-popup-value {
+  display: block;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg0);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  user-select: all;
+  text-align: center;
+}
+
+.unlock-popup-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.4rem;
+}
+
+.unlock-popup-form input {
+  min-width: 0;
+}
+
+.manage-inputs-card {
+  padding: 0.75rem 0.85rem;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.manage-inputs-card .input-setup {
+  gap: 0.65rem;
+}
+
+.manage-accordion {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.manage-accordion > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  user-select: none;
+}
+
+.manage-accordion > summary::-webkit-details-marker {
+  display: none;
+}
+
+.manage-accordion > summary::after {
+  content: "▾";
+  color: var(--muted);
+  font-size: 0.75rem;
+  transition: transform 0.15s ease;
+}
+
+.manage-accordion[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.manage-accordion-body {
+  padding: 0 0.85rem 0.75rem;
+  display: grid;
+  gap: 0.35rem;
+  border-top: 1px solid var(--line);
+}
+
+.manage-accordion-body .muted {
+  margin: 0.45rem 0 0;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

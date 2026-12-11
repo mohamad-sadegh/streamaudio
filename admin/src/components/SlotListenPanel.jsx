@@ -38,6 +38,14 @@ function isNoStreamError(err) {
   return /no stream is available/i.test(raw) || /\(404\)/.test(raw);
 }
 
+function noiseLabel(level) {
+  if (level <= 0) return "خاموش";
+  if (level < 30) return "ملایم";
+  if (level < 55) return "متوسط";
+  if (level < 80) return "قوی";
+  return "حداکثر";
+}
+
 export default function SlotListenPanel({
   publisherId,
   slot,
@@ -46,6 +54,10 @@ export default function SlotListenPanel({
   deviceError = "",
   gain: gainProp = 1,
   volume: volumeProp = 1,
+  noiseFilterLevel = 70,
+  noiseBusy = false,
+  onNoiseFilterChange,
+  onNoiseFilterCommit,
 }) {
   const [stream, setStream] = useState(null);
   const [status, setStatus] = useState("idle");
@@ -428,6 +440,36 @@ export default function SlotListenPanel({
             step="0.01"
             value={volume}
             onChange={onVolumeChange}
+          />
+        </label>
+        <label className="slot-level">
+          <span className="slot-level-label">
+            نویز{" "}
+            <span className="mono">
+              {noiseLabel(Number(noiseFilterLevel) || 0)} ·{" "}
+              {Number(noiseFilterLevel) || 0}
+            </span>
+          </span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            disabled={noiseBusy || !onNoiseFilterChange}
+            value={Number(noiseFilterLevel) || 0}
+            onChange={(e) => onNoiseFilterChange?.(Number(e.target.value))}
+            onMouseUp={(e) => onNoiseFilterCommit?.(e.currentTarget.value)}
+            onTouchEnd={(e) => onNoiseFilterCommit?.(e.currentTarget.value)}
+            onKeyUp={(e) => {
+              if (
+                e.key === "ArrowLeft" ||
+                e.key === "ArrowRight" ||
+                e.key === "Home" ||
+                e.key === "End"
+              ) {
+                onNoiseFilterCommit?.(e.currentTarget.value);
+              }
+            }}
           />
         </label>
       </div>
