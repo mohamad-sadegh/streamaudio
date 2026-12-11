@@ -33,7 +33,13 @@ from app.publisher_inputs import (
     slot_stream_path,
     validate_selected_inputs,
 )
-from app.recordings_store import absolute_path, delete_file, delete_files, remove_publisher_files
+from app.recordings_store import (
+    absolute_path,
+    delete_file,
+    delete_files,
+    parse_segment_times,
+    remove_publisher_files,
+)
 from app.routers.device import set_desired_mode, set_selected_inputs, set_slot_desired_mode
 from app.schedules import (
     parse_recording_schedule,
@@ -685,6 +691,7 @@ def _merge_publisher_files(
         stored = str(item.get("filename") or "")
         logical = _logical_recording_name(stored)
         in_progress = bool(item.get("inProgress"))
+        phone_started, phone_ended = parse_segment_times(logical)
         existing = by_logical.get(logical)
         if existing is None:
             by_logical[logical] = {
@@ -692,8 +699,8 @@ def _merge_publisher_files(
                 "filename": logical,
                 "sizeBytes": int(item.get("sizeBytes") or 0),
                 "sha256": None,
-                "startedAt": None,
-                "endedAt": None,
+                "startedAt": phone_started,
+                "endedAt": phone_ended,
                 "uploadedAt": None,
                 "encrypted": bool(item.get("sealed")),
                 "location": "phone",
@@ -711,6 +718,9 @@ def _merge_publisher_files(
             existing["inProgress"] = in_progress or bool(existing.get("inProgress"))
             if not existing.get("encrypted"):
                 existing["encrypted"] = bool(item.get("sealed"))
+            if not existing.get("startedAt") and phone_started is not None:
+                existing["startedAt"] = phone_started
+                existing["endedAt"] = phone_ended
 
     files = list(by_logical.values())
     files.sort(

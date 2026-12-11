@@ -26,6 +26,11 @@ SEGMENT_META_RE = re.compile(
     r"^(?P<label>.+)_(?P<date>\d{4}-\d{2}-\d{2})_(?P<start>\d{2}-\d{2})_(?P<end>\d{2}-\d{2})\.m4a$",
     re.IGNORECASE,
 )
+# Manual phone capture: Recording_20261211_163045.m4a
+SEGMENT_COMPACT_RE = re.compile(
+    r"^(?P<label>.+_)?(?P<y>\d{4})(?P<m>\d{2})(?P<d>\d{2})_(?P<hh>\d{2})(?P<mm>\d{2})(?P<ss>\d{2})?\.m4a$",
+    re.IGNORECASE,
+)
 
 
 def _jalali_to_gregorian(jy: int, jm: int, jd: int) -> tuple[int, int, int]:
@@ -112,20 +117,36 @@ def parse_segment_times(filename: str) -> tuple[datetime | None, datetime | None
             return None, None
 
     match = SEGMENT_META_RE.match(filename)
-    if not match:
-        return None, None
-    try:
-        day = match.group("date")
-        start = match.group("start").replace("-", ":")
-        end = match.group("end").replace("-", ":")
-        started = datetime.fromisoformat(f"{day}T{start}:00")
-        ended = datetime.fromisoformat(f"{day}T{end}:00")
-        if ended < started:
-            # Window crossed midnight — end next day
-            ended = ended.replace(day=ended.day)  # keep simple; rare for daily windows
-        return started, ended
-    except ValueError:
-        return None, None
+    if match:
+        try:
+            day = match.group("date")
+            start = match.group("start").replace("-", ":")
+            end = match.group("end").replace("-", ":")
+            started = datetime.fromisoformat(f"{day}T{start}:00")
+            ended = datetime.fromisoformat(f"{day}T{end}:00")
+            if ended < started:
+                # Window crossed midnight — end next day
+                ended = ended.replace(day=ended.day)  # keep simple; rare for daily windows
+            return started, ended
+        except ValueError:
+            return None, None
+
+    compact = SEGMENT_COMPACT_RE.match(filename)
+    if compact:
+        try:
+            started = datetime(
+                int(compact.group("y")),
+                int(compact.group("m")),
+                int(compact.group("d")),
+                int(compact.group("hh")),
+                int(compact.group("mm")),
+                int(compact.group("ss") or 0),
+            )
+            return started, started
+        except ValueError:
+            return None, None
+
+    return None, None
 
 
 def sha256_file(path: Path) -> str:

@@ -3,9 +3,9 @@ import { Publishers } from "../api.js";
 import { formatDateTime } from "../formatDate.js";
 
 const TEHRAN = "Asia/Tehran";
-const FETCH_POLL_MS = 1500;
-const FETCH_TIMEOUT_MS = 5 * 60_000;
-const FETCH_NUDGE_MS = 20_000;
+const FETCH_POLL_MS = 500;
+const FETCH_TIMEOUT_MS = 3 * 60_000;
+const FETCH_NUDGE_MS = 8_000;
 
 function formatBytes(n) {
   const v = Number(n) || 0;
@@ -32,28 +32,50 @@ function jalaliFileDay(d) {
       day: "2-digit",
     }).formatToParts(d);
     const m = partMap(parts);
-    return `${m.year}.${m.month}.${m.day}`;
+    const yy = String(m.year || "").replace(/\D/g, "").slice(-2).padStart(2, "0");
+    const mm = String(m.month || "").replace(/\D/g, "").padStart(2, "0");
+    const dd = String(m.day || "").replace(/\D/g, "").padStart(2, "0");
+    if (yy.length !== 2 || mm.length !== 2 || dd.length !== 2) return "";
+    return `${yy}.${mm}.${dd}`;
   } catch {
     return "";
   }
 }
 
-function tehranDayKey(value, filename) {
-  const d = value ? new Date(value) : null;
-  if (d && !Number.isNaN(d.getTime())) {
-    const key = jalaliFileDay(d);
-    if (key) return key;
+/** Prefer filename stamp (authoritative); then startedAt / uploadedAt. */
+function tehranDayKey(startedAt, filename, uploadedAt) {
+  const name = String(filename || "");
+  // Scheduled / sealed: EX1_05.09.20_16.45.m4a(.sae)
+  const jalali = name.match(/(?:^|_)(\d{2})\.(\d{2})\.(\d{2})(?:_|\.)/);
+  if (jalali) {
+    return `${jalali[1]}.${jalali[2]}.${jalali[3]}`;
   }
-  const jalali = String(filename || "").match(/_(\d{2}\.\d{2}\.\d{2})_/);
-  if (jalali) return jalali[1];
-  const legacy = String(filename || "").match(/_(\d{4}-\d{2}-\d{2})_/);
+  // Legacy window: Label_2024-08-24_16-45_17-00.m4a
+  const legacy = name.match(/_(\d{4}-\d{2}-\d{2})_/);
   if (legacy) {
     const gd = new Date(`${legacy[1]}T12:00:00+03:30`);
     if (!Number.isNaN(gd.getTime())) {
       const key = jalaliFileDay(gd);
       if (key) return key;
     }
-    return legacy[1];
+  }
+  // Manual phone capture: Recording_20261211_163045.m4a
+  const compact = name.match(/(?:^|_)(\d{4})(\d{2})(\d{2})(?:_|$)/);
+  if (compact) {
+    const gd = new Date(
+      `${compact[1]}-${compact[2]}-${compact[3]}T12:00:00+03:30`,
+    );
+    if (!Number.isNaN(gd.getTime())) {
+      const key = jalaliFileDay(gd);
+      if (key) return key;
+    }
+  }
+  for (const value of [startedAt, uploadedAt]) {
+    const d = value ? new Date(value) : null;
+    if (d && !Number.isNaN(d.getTime())) {
+      const key = jalaliFileDay(d);
+      if (key) return key;
+    }
   }
   return "";
 }
@@ -80,22 +102,30 @@ function dayLabel(key) {
     const yy = Number(jalali[1]);
     const jm = Number(jalali[2]);
     const jd = Number(jalali[3]);
-    const monthName = JALALI_MONTHS[jm - 1] || String(jm);
-    const fa = (n) => Number(n).toLocaleString("fa-IR", { useGrouping: false });
-    return `${fa(jd)} ${monthName} ${fa(1400 + yy)}`;
+    if (jm >= 1 && jm <= 12 && jd >= 1 && jd <= 31) {
+      const monthName = JALALI_MONTHS[jm - 1] || String(jm);
+      const fa = (n) => Number(n).toLocaleString("fa-IR", { useGrouping: false });
+      return `${fa(jd)} ${monthName} ${fa(1400 + yy)}`;
+    }
   }
-  const d = new Date(`${key}T12:00:00+03:30`);
-  try {
-    return new Intl.DateTimeFormat("fa-IR", {
-      calendar: "persian",
-      timeZone: TEHRAN,
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    }).format(d);
-  } catch {
-    return key;
+  const iso = String(key).match(/^(\d{4}-\d{2}-\d{2})$/);
+  const d = iso
+    ? new Date(`${iso[1]}T12:00:00+03:30`)
+    : new Date(`${key}T12:00:00+03:30`);
+  if (!Number.isNaN(d.getTime())) {
+    try {
+      return new Intl.DateTimeFormat("fa-IR", {
+        calendar: "persian",
+        timeZone: TEHRAN,
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      }).format(d);
+    } catch {
+      /* fall through */
+    }
   }
+  return key;
 }
 
 function publisherTitle(pub) {
@@ -237,7 +267,7 @@ export default function FileManager({ publisherId = null }) {
   const days = useMemo(() => {
     const groups = new Map();
     for (const file of files) {
-      const key = tehranDayKey(file.startedAt, file.filename);
+      const key = tehranDayKey(file.startedAt, file.filename, file.uploadedAt);
       const bucket = groups.get(key) || { key, count: 0, bytes: 0 };
       bucket.count += 1;
       bucket.bytes += Number(file.sizeBytes) || 0;
@@ -253,10 +283,13 @@ export default function FileManager({ publisherId = null }) {
   const visibleFiles = useMemo(() => {
     if (day === null) return [];
     return files
-      .filter((file) => tehranDayKey(file.startedAt, file.filename) === day)
+      .filter(
+        (file) =>
+          tehranDayKey(file.startedAt, file.filename, file.uploadedAt) === day,
+      )
       .sort((a, b) =>
-        String(b.startedAt || b.filename || "").localeCompare(
-          String(a.startedAt || a.filename || ""),
+        String(b.startedAt || b.uploadedAt || b.filename || "").localeCompare(
+          String(a.startedAt || a.uploadedAt || a.filename || ""),
         ),
       );
   }, [files, day]);
@@ -654,7 +687,8 @@ export default function FileManager({ publisherId = null }) {
   async function removeDayFolder(dayKey) {
     if (!activePublisherId) return;
     const dayFiles = files.filter(
-      (file) => tehranDayKey(file.startedAt, file.filename) === dayKey,
+      (file) =>
+        tehranDayKey(file.startedAt, file.filename, file.uploadedAt) === dayKey,
     );
     const deletable = dayFiles.filter((f) => f.id);
     if (deletable.length === 0) {
@@ -856,7 +890,9 @@ export default function FileManager({ publisherId = null }) {
         {!atRoot && day === null
           ? filteredDays.map((item) => {
               const dayFiles = files.filter(
-                (file) => tehranDayKey(file.startedAt, file.filename) === item.key,
+                (file) =>
+                  tehranDayKey(file.startedAt, file.filename, file.uploadedAt) ===
+                  item.key,
               );
               const canDeleteDay = dayFiles.some((f) => f.id);
               return (

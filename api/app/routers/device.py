@@ -526,7 +526,8 @@ async def device_files_upload(
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         tmp_path = Path(tmp.name)
         while True:
-            chunk = await file.read(1024 * 1024)
+            # Larger chunks cut syscall overhead on multi‑MB uploads.
+            chunk = await file.read(4 * 1024 * 1024)
             if not chunk:
                 break
             tmp.write(chunk)
