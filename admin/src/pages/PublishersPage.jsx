@@ -203,6 +203,9 @@ export default function PublishersPage() {
                   <Link className="btn-link" to={`/publishers/${pub.id}`}>
                     مدیریت
                   </Link>
+                  <Link className="btn-link ghost" to={`/publishers/${pub.id}/files`}>
+                    فایل‌ها
+                  </Link>
                   <button type="button" className="ghost" onClick={() => toggle(pub)}>
                     {pub.enabled ? "غیرفعال کردن" : "فعال کردن"}
                   </button>
