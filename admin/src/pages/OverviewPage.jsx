@@ -95,7 +95,7 @@ export default function OverviewPage() {
         const tb = Date.parse(b.deviceLastSeenAt || b.updatedAt || 0) || 0;
         return tb - ta;
       })
-      .slice(0, 8);
+      .slice(0, 5);
   }, [publishers]);
 
   const modeItems = [
@@ -131,7 +131,7 @@ export default function OverviewPage() {
 
   return (
     <main className="page overview-page">
-      <header className="page-header">
+      <header className="page-header overview-header">
         <h1>نمای کلی</h1>
         <div className="page-header-actions">
           <span className="status-pill">
@@ -176,31 +176,29 @@ export default function OverviewPage() {
         />
       </section>
 
-      <section className="overview-live" aria-label="خروجی زنده">
-        <div className="overview-live-head">
-          <h2 className="overview-live-title">
-            خروجی زنده —{" "}
-            <span className="mono">
-              {stats.online.toLocaleString("en-US")} CONCURRENT
-            </span>
-          </h2>
-          <p className="overview-live-meta">
-            {sampleOnline
-              ? `${sampleOnline.username} · ${sampleOnline.streamPath || "—"} · ${modeLabel(sampleOnline.actualMode)}`
-              : "no publishers yet"}
-          </p>
-        </div>
-        <OverviewWaveform concurrent={stats.online || stats.streaming} />
-        <p className="overview-live-note">
-          موج نمایشی بر اساس تعداد آنلاین — شنیدن واقعی از صفحهٔ مدیریت هر ناشر.
-        </p>
-      </section>
+      <section className="overview-mid" aria-label="وضعیت زنده">
+        <article className="overview-live">
+          <div className="overview-live-head">
+            <h2 className="overview-live-title">
+              خروجی زنده{" "}
+              <span className="mono">
+                {stats.online.toLocaleString("en-US")}
+              </span>
+            </h2>
+            <p className="overview-live-meta">
+              {sampleOnline
+                ? `${sampleOnline.username} · ${sampleOnline.streamPath || "—"} · ${modeLabel(sampleOnline.actualMode)}`
+                : "no publishers yet"}
+            </p>
+          </div>
+          <OverviewWaveform concurrent={stats.online || stats.streaming} />
+        </article>
 
-      <section className="overview-split">
         <article className="overview-card">
           <h2>ترکیب حالت‌ها</h2>
           <ModeBars items={modeItems} />
         </article>
+
         <article className="overview-card">
           <h2>وضعیت ناشران</h2>
           <StatusBars items={statusItems} />
@@ -218,7 +216,7 @@ export default function OverviewPage() {
         {recent.length === 0 ? (
           <p className="muted">هنوز ناشری نیست.</p>
         ) : (
-          <div style={{ overflowX: "auto" }}>
+          <div className="overview-table-scroll">
             <table className="overview-table">
               <thead>
                 <tr>
@@ -237,7 +235,7 @@ export default function OverviewPage() {
                       <td>
                         <Link to={`/publishers/${pub.id}`}>{pub.username}</Link>
                         {pub.label ? (
-                          <span className="tag" style={{ marginInlineStart: "0.4rem" }}>
+                          <span className="tag" style={{ marginInlineStart: "0.35rem" }}>
                             {pub.label}
                           </span>
                         ) : null}

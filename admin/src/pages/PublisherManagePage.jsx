@@ -460,7 +460,8 @@ export default function PublisherManagePage() {
                           publisherId={publisher.id}
                           slot={item.slot}
                           label={item.label}
-                          active={actualStream || streamOn}
+                          active={actualStream}
+                          deviceError={actual?.error || ""}
                           gain={item.gain ?? 1}
                           volume={item.volume ?? 1}
                         />

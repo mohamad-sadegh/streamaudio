@@ -5,8 +5,9 @@ import { startWhep } from "../whep.js";
 import AudioVisualizer from "./AudioVisualizer.jsx";
 import EqualizerPanel from "./EqualizerPanel.jsx";
 
-/** Auto-reconnect delay after WHEP drop while the slot is still streaming. */
+/** Base delay after WHEP drop while the slot is still actually streaming. */
 const RECONNECT_MS = 2500;
+const RECONNECT_MAX_MS = 30000;
 const SAVE_DEBOUNCE_MS = 300;
 
 function clampGain(value) {
@@ -21,11 +22,28 @@ function clampVolume(value) {
   return Math.min(1, Math.max(0, n));
 }
 
+function friendlyWhepError(err) {
+  const raw = String(err?.message || err || "");
+  if (/no stream is available/i.test(raw) || /\(404\).*no stream/i.test(raw)) {
+    return "استریم روی سرور هنوز آماده نیست — منتظر انتشار گوشی…";
+  }
+  if (/404/.test(raw)) {
+    return "مسیر استریم پیدا نشد (۴۰۴). وضعیت واقعی اسلات را در پنل بررسی کنید.";
+  }
+  return raw || "اتصال برقرار نشد";
+}
+
+function isNoStreamError(err) {
+  const raw = String(err?.message || err || "");
+  return /no stream is available/i.test(raw) || /\(404\)/.test(raw);
+}
+
 export default function SlotListenPanel({
   publisherId,
   slot,
   label,
   active,
+  deviceError = "",
   gain: gainProp = 1,
   volume: volumeProp = 1,
 }) {
@@ -41,6 +59,7 @@ export default function SlotListenPanel({
   const audioElRef = useRef(null);
   const reconnectTimer = useRef(null);
   const connectingRef = useRef(false);
+  const attemptRef = useRef(0);
   const audioCtxRef = useRef(null);
   const sourceRef = useRef(null);
   const gainNodeRef = useRef(null);
@@ -155,6 +174,7 @@ export default function SlotListenPanel({
   async function stopSession() {
     clearReconnect();
     connectingRef.current = false;
+    attemptRef.current = 0;
     teardownGraph();
     await sessionRef.current?.stop();
     sessionRef.current = null;
@@ -215,7 +235,15 @@ export default function SlotListenPanel({
   }, [active]);
 
   useEffect(() => {
-    if (!wantListen || !active) return undefined;
+    if (deviceError && wantListen) {
+      clearReconnect();
+      setError(deviceError);
+      setStatus("idle");
+    }
+  }, [deviceError, wantListen]);
+
+  useEffect(() => {
+    if (!wantListen || !active || deviceError) return undefined;
 
     let cancelled = false;
 
@@ -254,26 +282,36 @@ export default function SlotListenPanel({
           return;
         }
         sessionRef.current = session;
+        attemptRef.current = 0;
         setStatus("connected");
         setError("");
       } catch (err) {
         if (cancelled) return;
         setStatus("idle");
-        setError(err.message || "اتصال برقرار نشد");
-        scheduleReconnect();
+        setError(friendlyWhepError(err));
+        // Keep trying only while phone still reports an actual live stream.
+        scheduleReconnect({ noStream: isNoStreamError(err) });
       } finally {
         connectingRef.current = false;
       }
     }
 
-    function scheduleReconnect() {
+    function scheduleReconnect({ noStream = false } = {}) {
       clearReconnect();
-      if (!wantListen || !active || cancelled) return;
+      if (!wantListen || !active || cancelled || deviceError) return;
+      attemptRef.current += 1;
+      const exp = Math.min(
+        RECONNECT_MAX_MS,
+        RECONNECT_MS * 2 ** Math.min(attemptRef.current - 1, 4),
+      );
+      // 404 "no stream" usually means publish never landed — back off harder.
+      const delay = noStream ? Math.max(exp, 5000) : exp;
       reconnectTimer.current = setTimeout(() => {
         connect().catch(() => {});
-      }, RECONNECT_MS);
+      }, delay);
     }
 
+    attemptRef.current = 0;
     connect().catch(() => {});
 
     return () => {
@@ -281,7 +319,7 @@ export default function SlotListenPanel({
       clearReconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantListen, active, publisherId, slot]);
+  }, [wantListen, active, publisherId, slot, deviceError]);
 
   function scheduleSave(nextGain, nextVolume) {
     levelsDirtyRef.current = true;
@@ -323,7 +361,7 @@ export default function SlotListenPanel({
   }
 
   async function startListening() {
-    if (!active) return;
+    if (!active || deviceError) return;
     await ensureAudioContext();
     setWantListen(true);
   }
@@ -337,11 +375,16 @@ export default function SlotListenPanel({
 
   const live = status === "connected" || status === "connecting";
   const eqEnabled = Boolean(stream && analyser);
+  const listenBlockedReason = deviceError
+    ? deviceError
+    : !active
+      ? "گوش دادن وقتی فعال است که وضعیت واقعی اسلات استریم باشد"
+      : undefined;
 
   return (
     <div className={`slot-listen ${live ? "hot" : ""}`}>
       <div className="slot-listen-head">
-        <strong>گوش دادن</strong>
+        <strong>گوش دادن{label ? ` · ${label}` : ""}</strong>
         <span className={`live-pill ${live ? "hot" : ""}`}>
           {status === "connecting"
             ? "اتصال…"
@@ -394,8 +437,8 @@ export default function SlotListenPanel({
             type="button"
             className="ghost"
             onClick={startListening}
-            disabled={!active}
-            title={!active ? "ابتدا استریم را شروع کنید" : undefined}
+            disabled={!active || Boolean(deviceError)}
+            title={listenBlockedReason}
           >
             شروع گوش دادن
           </button>
@@ -405,7 +448,8 @@ export default function SlotListenPanel({
           </button>
         )}
       </div>
-      {error ? <p className="error small">{error}</p> : null}
+      {deviceError ? <p className="error small">{deviceError}</p> : null}
+      {!deviceError && error ? <p className="error small">{error}</p> : null}
     </div>
   );
 }

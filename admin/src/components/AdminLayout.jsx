@@ -7,6 +7,9 @@ const NAV = [
   { to: "/", label: "نمای کلی", end: true },
   { to: "/publishers", label: "ناشران" },
   { to: "/stt", label: "گفتار به متن" },
+];
+
+const ACCESS_NAV = [
   { to: "/users", label: "کاربران" },
   { to: "/roles", label: "نقش‌ها" },
 ];
@@ -24,19 +27,31 @@ function roleLabel(user) {
 export default function AdminLayout({ user, onLogout }) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
   const menuRef = useRef(null);
+  const accessRef = useRef(null);
+
+  const accessActive = ACCESS_NAV.some((item) =>
+    location.pathname.startsWith(item.to)
+  );
 
   useEffect(() => {
-    if (!menuOpen) return undefined;
+    if (!menuOpen && !accessOpen) return undefined;
 
     function onPointerDown(event) {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
         setMenuOpen(false);
       }
+      if (accessRef.current && !accessRef.current.contains(event.target)) {
+        setAccessOpen(false);
+      }
     }
 
     function onKeyDown(event) {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        setAccessOpen(false);
+      }
     }
 
     document.addEventListener("pointerdown", onPointerDown);
@@ -45,7 +60,11 @@ export default function AdminLayout({ user, onLogout }) {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [menuOpen]);
+  }, [menuOpen, accessOpen]);
+
+  useEffect(() => {
+    setAccessOpen(false);
+  }, [location.pathname]);
 
   async function logout() {
     setMenuOpen(false);
@@ -89,6 +108,42 @@ export default function AdminLayout({ user, onLogout }) {
                 {item.label}
               </NavLink>
             ))}
+
+            <div className="navbar-access" ref={accessRef}>
+              <button
+                type="button"
+                className={`navbar-link navbar-access-trigger${accessActive || accessOpen ? " active" : ""}`}
+                aria-expanded={accessOpen}
+                aria-haspopup="menu"
+                onClick={() => {
+                  setAccessOpen((open) => !open);
+                  setMenuOpen(false);
+                }}
+              >
+                دسترسی‌ها
+                <span className="navbar-caret" aria-hidden>
+                  ▾
+                </span>
+              </button>
+
+              {accessOpen ? (
+                <div className="navbar-dropdown navbar-access-dropdown" role="menu">
+                  {ACCESS_NAV.map((item) => (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      role="menuitem"
+                      className={({ isActive }) =>
+                        `navbar-dropdown-item navbar-dropdown-link${isActive ? " active" : ""}`
+                      }
+                      onClick={() => setAccessOpen(false)}
+                    >
+                      {item.label}
+                    </NavLink>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </nav>
         </div>
 
@@ -101,7 +156,10 @@ export default function AdminLayout({ user, onLogout }) {
               className="navbar-admin-trigger"
               aria-expanded={menuOpen}
               aria-haspopup="menu"
-              onClick={() => setMenuOpen((open) => !open)}
+              onClick={() => {
+                setMenuOpen((open) => !open);
+                setAccessOpen(false);
+              }}
             >
               <span className="navbar-avatar" aria-hidden>
                 {initialOf(user.username)}
