@@ -24,6 +24,7 @@ DEFAULT_RECORDING_SCHEDULE: dict[str, Any] = {
     "startTime": "16:00",
     "endTime": "18:00",
     "splitMinutes": 30,
+    "deviceIds": [],
 }
 
 DEFAULT_UPLOAD_SCHEDULE: dict[str, Any] = {
@@ -69,6 +70,23 @@ def _valid_date(value: Any) -> str | None:
     return text
 
 
+def _parse_device_ids(raw: Any) -> list[int]:
+    if not isinstance(raw, list):
+        return []
+    out: list[int] = []
+    seen: set[int] = set()
+    for item in raw:
+        try:
+            device_id = int(item)
+        except (TypeError, ValueError):
+            continue
+        if device_id in seen:
+            continue
+        seen.add(device_id)
+        out.append(device_id)
+    return out
+
+
 def parse_recording_schedule(raw: Any) -> dict[str, Any]:
     data = _parse_json_obj(raw) or {}
     start = _valid_time(data.get("startTime")) or DEFAULT_RECORDING_SCHEDULE["startTime"]
@@ -83,6 +101,7 @@ def parse_recording_schedule(raw: Any) -> dict[str, Any]:
         "startTime": start,
         "endTime": end,
         "splitMinutes": split,
+        "deviceIds": _parse_device_ids(data.get("deviceIds")),
     }
 
 
@@ -112,11 +131,16 @@ def validate_recording_schedule(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("splitMinutes نامعتبر است") from err
     if split < 1 or split > 180:
         raise ValueError("splitMinutes باید بین ۱ و ۱۸۰ باشد")
+    device_ids = _parse_device_ids(body.get("deviceIds"))
+    enabled = bool(body.get("enabled", False))
+    if enabled and not device_ids:
+        raise ValueError("حداقل یک کانال برای ضبط انتخاب کنید")
     return {
-        "enabled": bool(body.get("enabled", False)),
+        "enabled": enabled,
         "startTime": start,
         "endTime": end,
         "splitMinutes": split,
+        "deviceIds": device_ids,
     }
 
 

@@ -22,8 +22,11 @@ function isStreamingMode(mode) {
 function scheduleSummary(publisher) {
   const rs = publisher?.recordingSchedule;
   const us = publisher?.uploadSchedule;
+  const channelCount = Array.isArray(rs?.deviceIds) ? rs.deviceIds.length : 0;
   const record = rs?.enabled
-    ? `ضبط ${rs.startTime || "—"}–${rs.endTime || "—"}`
+    ? `ضبط ${rs.startTime || "—"}–${rs.endTime || "—"}${
+        channelCount > 0 ? ` (${channelCount.toLocaleString("fa-IR")} کانال)` : ""
+      }`
     : "ضبط خاموش";
   const upload = us?.enabled
     ? `آپلود ${us.uploadTime || "—"}`

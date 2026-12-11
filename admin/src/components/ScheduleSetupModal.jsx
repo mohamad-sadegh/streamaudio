@@ -1,18 +1,45 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Publishers } from "../api.js";
 import { todayTehranIso } from "../formatDate.js";
 import JalaliDateInput from "./JalaliDateInput.jsx";
 import TehranTimeInput from "./TehranTimeInput.jsx";
 
+function channelOptions(publisher) {
+  const selected = publisher?.selectedInputs || [];
+  if (selected.length > 0) {
+    return selected.map((item) => ({
+      deviceId: Number(item.deviceId),
+      label: item.label || `ورودی ${item.deviceId}`,
+      slot: item.slot,
+    }));
+  }
+  return (publisher?.availableInputs || []).map((device, index) => ({
+    deviceId: Number(device.id),
+    label: device.label || `ورودی ${device.id}`,
+    slot: index,
+  }));
+}
+
+function normalizeDeviceIds(raw, fallbackIds) {
+  const list = Array.isArray(raw)
+    ? raw.map((id) => Number(id)).filter((id) => Number.isFinite(id))
+    : [];
+  if (list.length > 0) return [...new Set(list)];
+  return fallbackIds;
+}
+
 function fromPublisher(publisher) {
   const rs = publisher?.recordingSchedule || {};
   const us = publisher?.uploadSchedule || {};
+  const channels = channelOptions(publisher);
+  const allIds = channels.map((c) => c.deviceId);
   return {
     record: {
       enabled: Boolean(rs.enabled),
       startTime: rs.startTime || "16:00",
       endTime: rs.endTime || "18:00",
       splitMinutes: Number(rs.splitMinutes) || 30,
+      deviceIds: normalizeDeviceIds(rs.deviceIds, allIds),
     },
     upload: {
       enabled: Boolean(us.enabled),
@@ -23,23 +50,24 @@ function fromPublisher(publisher) {
 }
 
 /**
- * 2-step modal: recording schedule → upload schedule.
+ * Single modal: recording schedule (with channel pick) + upload schedule.
  * Wall-clock times are Asia/Tehran; sync date picked in Jalali, stored as Gregorian ISO.
  */
 export default function ScheduleSetupModal({
   open,
   publisherId,
   publisher,
-  title = "تنظیمات ضبط و آپلود",
+  title = "زمان‌بندی ضبط و آپلود",
   onClose,
   onSaved,
 }) {
-  const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [recordForm, setRecordForm] = useState(fromPublisher(null).record);
   const [uploadForm, setUploadForm] = useState(fromPublisher(null).upload);
   const wasOpenRef = useRef(false);
+
+  const channels = useMemo(() => channelOptions(publisher), [publisher]);
 
   // Seed forms only when the modal opens — not on every publisher poll refresh.
   useEffect(() => {
@@ -52,7 +80,6 @@ export default function ScheduleSetupModal({
     const next = fromPublisher(publisher);
     setRecordForm(next.record);
     setUploadForm(next.upload);
-    setStep(1);
     setError("");
     setBusy(false);
   }, [open, publisher]);
@@ -68,39 +95,57 @@ export default function ScheduleSetupModal({
 
   if (!open || !publisherId) return null;
 
-  async function saveRecord(e) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const data = await Publishers.setRecordingSchedule(publisherId, {
-        ...recordForm,
-        splitMinutes: Number(recordForm.splitMinutes) || 30,
-      });
-      onSaved?.(data.publisher);
-      // When recording is on, default upload on at the window end so files leave the phone.
-      if (recordForm.enabled) {
-        setUploadForm((f) => ({
-          ...f,
-          enabled: true,
-          uploadTime: recordForm.endTime || f.uploadTime,
-        }));
-      }
-      setStep(2);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
+  function toggleDevice(deviceId) {
+    setRecordForm((f) => {
+      const has = f.deviceIds.includes(deviceId);
+      const deviceIds = has
+        ? f.deviceIds.filter((id) => id !== deviceId)
+        : [...f.deviceIds, deviceId];
+      return { ...f, deviceIds };
+    });
+  }
+
+  function onToggleRecording(enabled) {
+    setRecordForm((f) => {
+      const deviceIds =
+        enabled && f.deviceIds.length === 0
+          ? channels.map((c) => c.deviceId)
+          : f.deviceIds;
+      return { ...f, enabled, deviceIds };
+    });
+    if (enabled) {
+      setUploadForm((f) =>
+        f.enabled
+          ? f
+          : {
+              ...f,
+              enabled: true,
+              uploadTime: recordForm.endTime || f.uploadTime,
+            },
+      );
     }
   }
 
-  async function saveUpload(e) {
+  async function saveAll(e) {
     e.preventDefault();
+    if (recordForm.enabled && recordForm.deviceIds.length === 0) {
+      setError("حداقل یک کانال برای ضبط انتخاب کنید");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      const data = await Publishers.setUploadSchedule(publisherId, uploadForm);
-      onSaved?.(data.publisher);
+      const recordBody = {
+        enabled: recordForm.enabled,
+        startTime: recordForm.startTime,
+        endTime: recordForm.endTime,
+        splitMinutes: Number(recordForm.splitMinutes) || 30,
+        deviceIds: recordForm.deviceIds,
+      };
+      const recData = await Publishers.setRecordingSchedule(publisherId, recordBody);
+      onSaved?.(recData.publisher);
+      const upData = await Publishers.setUploadSchedule(publisherId, uploadForm);
+      onSaved?.(upData.publisher);
       onClose?.();
     } catch (err) {
       setError(err.message);
@@ -116,7 +161,7 @@ export default function ScheduleSetupModal({
   return (
     <div className="modal-backdrop" onClick={backdropClick} role="presentation">
       <div
-        className="modal-dialog"
+        className="modal-dialog schedule-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="schedule-modal-title"
@@ -124,11 +169,7 @@ export default function ScheduleSetupModal({
         <header className="modal-header">
           <div>
             <h2 id="schedule-modal-title">{title}</h2>
-            <p className="muted small">
-              گام {step.toLocaleString("fa-IR")} از ۲ —{" "}
-              {step === 1 ? "زمان‌بندی ضبط محلی" : "زمان‌بندی آپلود"}
-              {" · "}ساعت تهران
-            </p>
+            <p className="muted small">ساعت تهران · ضبط محلی و آپلود خودکار</p>
           </div>
           <button
             type="button"
@@ -141,31 +182,26 @@ export default function ScheduleSetupModal({
           </button>
         </header>
 
-        <div className="modal-steps" aria-hidden>
-          <span className={`modal-step-dot ${step >= 1 ? "on" : ""}`} />
-          <span className={`modal-step-line ${step >= 2 ? "on" : ""}`} />
-          <span className={`modal-step-dot ${step >= 2 ? "on" : ""}`} />
-        </div>
-
         {error ? <p className="error modal-error">{error}</p> : null}
 
-        {step === 1 ? (
-          <form className="schedule-form modal-body" onSubmit={saveRecord}>
+        <form className="schedule-form modal-body" onSubmit={saveAll}>
+          <section className="schedule-section" aria-labelledby="schedule-record-heading">
+            <div className="schedule-section-head">
+              <h3 id="schedule-record-heading">ضبط زمان‌بندی‌شده</h3>
+              <label className={`switch ${recordForm.enabled ? "on" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={recordForm.enabled}
+                  onChange={(e) => onToggleRecording(e.target.checked)}
+                />
+                <span className="switch-track" aria-hidden="true" />
+                <span className="switch-label">فعال</span>
+              </label>
+            </div>
             <p className="muted small">
-              در این بازه (به وقت تهران) گوشی فایل‌های AAC (.m4a) می‌سازد و هر{" "}
+              در این بازه گوشی فایل‌های AAC (.m4a) می‌سازد و هر{" "}
               {recordForm.splitMinutes || 30} دقیقه یک فایل جدا ذخیره می‌کند.
             </p>
-            <label className={`switch ${recordForm.enabled ? "on" : ""}`}>
-              <input
-                type="checkbox"
-                checked={recordForm.enabled}
-                onChange={(e) =>
-                  setRecordForm((f) => ({ ...f, enabled: e.target.checked }))
-                }
-              />
-              <span className="switch-track" aria-hidden="true" />
-              <span className="switch-label">فعال‌سازی ضبط زمان‌بندی‌شده</span>
-            </label>
             <div className="schedule-grid">
               <label>
                 شروع روزانه
@@ -204,32 +240,57 @@ export default function ScheduleSetupModal({
                 />
               </label>
             </div>
-            <div className="modal-actions">
-              <button type="button" className="ghost" onClick={onClose} disabled={busy}>
-                بعداً
-              </button>
-              <button type="submit" disabled={busy}>
-                {busy ? "در حال ذخیره…" : "ذخیره و ادامه"}
-              </button>
+
+            <div className="schedule-channels">
+              <div className="schedule-channels-label">کانال‌های ضبط</div>
+              {channels.length === 0 ? (
+                <p className="muted small">
+                  هنوز ورودی‌ای روی این ناشر انتخاب نشده — پس از اتصال دستگاه، کانال‌ها
+                  اینجا ظاهر می‌شوند.
+                </p>
+              ) : (
+                <div className="input-grid" role="group" aria-label="کانال‌های ضبط">
+                  {channels.map((ch) => {
+                    const on = recordForm.deviceIds.includes(ch.deviceId);
+                    return (
+                      <label
+                        key={ch.deviceId}
+                        className={`input-chip ${on ? "on" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={!recordForm.enabled}
+                          onChange={() => toggleDevice(ch.deviceId)}
+                        />
+                        <span>{ch.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </form>
-        ) : (
-          <form className="schedule-form modal-body" onSubmit={saveUpload}>
+          </section>
+
+          <section className="schedule-section" aria-labelledby="schedule-upload-heading">
+            <div className="schedule-section-head">
+              <h3 id="schedule-upload-heading">آپلود خودکار</h3>
+              <label className={`switch ${uploadForm.enabled ? "on" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={uploadForm.enabled}
+                  onChange={(e) =>
+                    setUploadForm((f) => ({ ...f, enabled: e.target.checked }))
+                  }
+                />
+                <span className="switch-track" aria-hidden="true" />
+                <span className="switch-label">فعال</span>
+              </label>
+            </div>
             <p className="muted small">
-              هر روز در ساعت مشخص (تهران)، فقط فایل‌های جدید از تاریخ همگام‌سازی (ZIP) به
-              سرور فرستاده می‌شوند. تاریخ را از تقویم شمسی انتخاب کنید.
+              هر روز در ساعت مشخص، فقط فایل‌های جدید از تاریخ همگام‌سازی (ZIP) به سرور
+              فرستاده می‌شوند.
             </p>
-            <label className={`switch ${uploadForm.enabled ? "on" : ""}`}>
-              <input
-                type="checkbox"
-                checked={uploadForm.enabled}
-                onChange={(e) =>
-                  setUploadForm((f) => ({ ...f, enabled: e.target.checked }))
-                }
-              />
-              <span className="switch-track" aria-hidden="true" />
-              <span className="switch-label">فعال‌سازی آپلود خودکار</span>
-            </label>
             <div className="schedule-grid">
               <label>
                 ساعت آپلود روزانه
@@ -252,21 +313,17 @@ export default function ScheduleSetupModal({
                 />
               </label>
             </div>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => setStep(1)}
-                disabled={busy}
-              >
-                بازگشت
-              </button>
-              <button type="submit" disabled={busy}>
-                {busy ? "در حال ذخیره…" : "ذخیره و پایان"}
-              </button>
-            </div>
-          </form>
-        )}
+          </section>
+
+          <div className="modal-actions">
+            <button type="button" className="ghost" onClick={onClose} disabled={busy}>
+              انصراف
+            </button>
+            <button type="submit" disabled={busy}>
+              {busy ? "در حال ذخیره…" : "ذخیره"}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

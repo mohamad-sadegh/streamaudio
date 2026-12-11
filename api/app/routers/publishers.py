@@ -125,6 +125,7 @@ class RecordingScheduleBody(BaseModel):
     startTime: str
     endTime: str
     splitMinutes: int = 30
+    deviceIds: list[int] = Field(default_factory=list)
 
 
 class UploadScheduleBody(BaseModel):

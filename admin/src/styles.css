@@ -2323,11 +2323,48 @@ html[dir="rtl"] .switch.on .switch-track::after {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
+.schedule-modal {
+  width: min(640px, 100%);
+}
+
 .schedule-form {
   display: flex;
   flex-direction: column;
   gap: 1rem;
   margin-top: 0.75rem;
+}
+
+.schedule-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--row-bg) 55%, transparent);
+}
+
+.schedule-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.schedule-section-head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+}
+
+.schedule-channels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.schedule-channels-label {
+  font-size: 0.9rem;
+  color: var(--muted);
 }
 
 .schedule-grid {
