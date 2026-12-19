@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { Publishers } from "../api.js";
 import ScheduleSetupModal from "../components/ScheduleSetupModal.jsx";
 import SlotListenPanel from "../components/SlotListenPanel.jsx";
+import VideoWatchPanel from "../components/VideoWatchPanel.jsx";
 
 const MODE_LABELS = {
   idle: "آماده",
@@ -74,6 +75,7 @@ export default function PublisherManagePage() {
   const [unlockDraft, setUnlockDraft] = useState("");
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [slotBusy, setSlotBusy] = useState(null);
+  const [videoBusy, setVideoBusy] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const unlockRef = useRef(null);
   const syncingInputsRef = useRef(false);
@@ -288,6 +290,26 @@ export default function PublisherManagePage() {
     }
   }
 
+  async function setVideo({ enabled, facing } = {}) {
+    setVideoBusy(true);
+    setError("");
+    try {
+      const data = await Publishers.setVideo(id, {
+        enabled: enabled ?? Boolean(publisher?.desiredVideo),
+        facing: facing ?? publisher?.videoFacing ?? "back",
+      });
+      setPublisher((prev) =>
+        prev
+          ? { ...prev, ...data.publisher, ...prevDetail(prev, data.publisher) }
+          : data.publisher,
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setVideoBusy(false);
+    }
+  }
+
   if (!publisher && !error) {
     return (
       <main className="page manage-page">
@@ -412,6 +434,33 @@ export default function PublisherManagePage() {
           <p>{error}</p>
         </div>
       ) : null}
+
+      {publisher.videoLastError ? (
+        <div className="manage-alert danger" role="alert">
+          <strong>خطای ویدیو</strong>
+          <p>{publisher.videoLastError}</p>
+        </div>
+      ) : null}
+
+      <section className="video-section" aria-label="ویدیو">
+        <VideoWatchPanel
+          publisherId={publisher.id}
+          active={Boolean(publisher.actualVideo)}
+          deviceError={publisher.videoLastError || ""}
+          facing={publisher.videoFacing || "back"}
+          canControl={Boolean(publisher.enabled) && !videoBusy}
+          controlBusy={videoBusy}
+          desiredOn={Boolean(publisher.desiredVideo)}
+          onStart={() => setVideo({ enabled: true })}
+          onStop={() => setVideo({ enabled: false })}
+          onFacing={(nextFacing) =>
+            setVideo({
+              enabled: Boolean(publisher.desiredVideo),
+              facing: nextFacing,
+            })
+          }
+        />
+      </section>
 
       {selected.length > 0 ? (
         <section className="slot-grid" aria-label="اسلات‌ها">

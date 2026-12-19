@@ -122,6 +122,14 @@ async def migrate() -> None:
               ADD COLUMN IF NOT EXISTS recording_private_key TEXT;
             ALTER TABLE publishers
               ADD COLUMN IF NOT EXISTS unlock_expression TEXT NOT NULL DEFAULT '';
+            ALTER TABLE publishers
+              ADD COLUMN IF NOT EXISTS desired_video BOOLEAN NOT NULL DEFAULT FALSE;
+            ALTER TABLE publishers
+              ADD COLUMN IF NOT EXISTS actual_video BOOLEAN NOT NULL DEFAULT FALSE;
+            ALTER TABLE publishers
+              ADD COLUMN IF NOT EXISTS video_facing TEXT NOT NULL DEFAULT 'back';
+            ALTER TABLE publishers
+              ADD COLUMN IF NOT EXISTS video_last_error TEXT;
 
             CREATE TABLE IF NOT EXISTS recording_files (
               id UUID PRIMARY KEY,

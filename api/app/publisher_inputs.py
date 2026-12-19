@@ -165,11 +165,23 @@ def slot_stream_path(base_path: str, slot: int) -> str:
     return f"{base_path.rstrip('/')}/s{int(slot)}"
 
 
+def video_stream_path(base_path: str) -> str:
+    return f"{base_path.rstrip('/')}/video"
+
+
+def normalize_video_facing(value: Any, default: str = "back") -> str:
+    facing = str(value or "").strip().lower()
+    if facing in {"back", "front"}:
+        return facing
+    return default
+
+
 def match_publisher_path(base_path: str, request_path: str) -> int | None:
     """
     Return slot index if request_path is base or base/sN.
     Legacy exact base path maps to slot None (treated as legacy).
     For slot paths returns 0..7; for exact base returns -1.
+    Device video path live/{id}/video returns -2.
     """
     base = (base_path or "").rstrip("/")
     path = (request_path or "").rstrip("/")
@@ -177,6 +189,8 @@ def match_publisher_path(base_path: str, request_path: str) -> int | None:
         return None
     if path == base:
         return -1
+    if path == video_stream_path(base):
+        return -2
     prefix = base + "/s"
     if not path.startswith(prefix):
         return None

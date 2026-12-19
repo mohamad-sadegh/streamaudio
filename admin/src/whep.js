@@ -1,20 +1,28 @@
 /**
- * Minimal WHEP client for MediaMTX (audio-only listen).
+ * Minimal WHEP client for MediaMTX.
+ * Defaults to audio-only; pass recvVideo / recvAudio to customize.
  */
 export async function startWhep({
   whepUrl,
   authorization,
   onTrack,
   onConnectionState,
+  recvAudio = true,
+  recvVideo = false,
 }) {
   const pc = new RTCPeerConnection({
     iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
   });
 
-  pc.addTransceiver("audio", { direction: "recvonly" });
+  if (recvAudio) {
+    pc.addTransceiver("audio", { direction: "recvonly" });
+  }
+  if (recvVideo) {
+    pc.addTransceiver("video", { direction: "recvonly" });
+  }
 
   pc.ontrack = (ev) => {
-    if (onTrack) onTrack(ev.streams[0] || new MediaStream([ev.track]));
+    if (onTrack) onTrack(ev.streams[0] || new MediaStream([ev.track]), ev.track);
   };
 
   pc.onconnectionstatechange = () => {

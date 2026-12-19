@@ -118,13 +118,26 @@ export const Publishers = {
       method: "POST",
       body: { mode },
     }),
+  setVideo: (id, { enabled, facing } = {}) =>
+    api(`/api/publishers/${id}/video`, {
+      method: "POST",
+      body: {
+        enabled: Boolean(enabled),
+        ...(facing != null ? { facing } : {}),
+      },
+    }),
   rotate: (id) =>
     api(`/api/publishers/${id}/rotate-secret`, { method: "POST", body: {} }),
   remove: (id) => api(`/api/publishers/${id}`, { method: "DELETE" }),
-  listenToken: (id, slot) =>
+  listenToken: (id, slot, kind = "audio") =>
     api(`/api/streams/${id}/listen-token`, {
       method: "POST",
-      body: slot == null ? {} : { slot },
+      body:
+        kind === "video"
+          ? { kind: "video" }
+          : slot == null
+            ? {}
+            : { slot },
     }),
   setRecordingSchedule: (id, body) =>
     api(`/api/publishers/${id}/recording-schedule`, {

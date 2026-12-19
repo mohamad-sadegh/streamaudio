@@ -69,6 +69,19 @@ class ControlHub:
             },
         )
 
+    async def push_desired_video(
+        self, publisher_id: str, enabled: bool, facing: str = "back"
+    ) -> bool:
+        facing_norm = facing if facing in {"back", "front"} else "back"
+        return await self.send_json(
+            publisher_id,
+            {
+                "type": "desired_video",
+                "enabled": bool(enabled),
+                "facing": facing_norm,
+            },
+        )
+
     async def push_noise_filter(self, publisher_id: str, level: int) -> bool:
         level = max(0, min(100, int(level)))
         return await self.send_json(

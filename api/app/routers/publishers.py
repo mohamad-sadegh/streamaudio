@@ -28,10 +28,12 @@ from app.publisher_inputs import (
     MAX_INPUTS,
     clamp_gain,
     clamp_volume,
+    normalize_video_facing,
     parse_selected_inputs,
     selected_inputs_json,
     slot_stream_path,
     validate_selected_inputs,
+    video_stream_path,
 )
 from app.recordings_store import (
     absolute_path,
@@ -40,7 +42,12 @@ from app.recordings_store import (
     parse_segment_times,
     remove_publisher_files,
 )
-from app.routers.device import set_desired_mode, set_selected_inputs, set_slot_desired_mode
+from app.routers.device import (
+    set_desired_mode,
+    set_desired_video,
+    set_selected_inputs,
+    set_slot_desired_mode,
+)
 from app.schedules import (
     parse_recording_schedule,
     parse_upload_schedule,
@@ -61,6 +68,7 @@ PUBLISHER_COLUMNS = """
     device_last_seen_at, device_last_error, selected_inputs,
     available_inputs, noise_reduction, noise_filter_level,
     recording_schedule, upload_schedule, unlock_expression,
+    desired_video, actual_video, video_facing, video_last_error,
     created_at, updated_at
 """
 
@@ -124,6 +132,12 @@ class ListenLevelsBody(BaseModel):
 
 class ListenTokenBody(BaseModel):
     slot: int | None = None
+    kind: str | None = None
+
+
+class SetVideoBody(BaseModel):
+    enabled: bool
+    facing: str | None = None
 
 
 class RecordingScheduleBody(BaseModel):
@@ -142,6 +156,8 @@ class UploadScheduleBody(BaseModel):
 
 def _any_slot_online(stream_path: str, online: dict[str, bool]) -> bool:
     if online.get(stream_path):
+        return True
+    if online.get(video_stream_path(stream_path)):
         return True
     prefix = stream_path.rstrip("/") + "/s"
     return any(
@@ -180,6 +196,13 @@ def public_publisher(
         "recordingSchedule": parse_recording_schedule(row.get("recording_schedule")),
         "uploadSchedule": parse_upload_schedule(row.get("upload_schedule")),
         "unlockExpression": (row.get("unlock_expression") or "").strip(),
+        "desiredVideo": bool(row.get("desired_video")),
+        "actualVideo": bool(row.get("actual_video")),
+        "videoFacing": normalize_video_facing(row.get("video_facing")),
+        "videoLastError": row.get("video_last_error"),
+        "videoStreamPath": video_stream_path(stream_path),
+        "videoWhipUrl": f"https://{settings.domain}/{video_stream_path(stream_path)}/whip",
+        "videoWhepUrl": f"https://{settings.domain}/{video_stream_path(stream_path)}/whep",
         "whipUrl": f"https://{settings.domain}/{stream_path}/whip",
         "whepUrl": f"https://{settings.domain}/{stream_path}/whep",
         "maxInputs": MAX_INPUTS,
@@ -548,6 +571,39 @@ async def set_publisher_desired_mode(
     return {"publisher": public_publisher(row, include_detail=True)}
 
 
+@router.post("/api/publishers/{publisher_id}/video")
+async def set_publisher_video(
+    publisher_id: str,
+    body: SetVideoBody,
+    _admin: dict = Depends(require_admin),
+):
+    if body.facing is not None and str(body.facing).strip().lower() not in {
+        "back",
+        "front",
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail="دوربین نامعتبر است — back یا front",
+        )
+    existing = await db.fetch_one(
+        f"SELECT {PUBLISHER_COLUMNS} FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    if body.enabled and not existing["enabled"]:
+        raise HTTPException(status_code=403, detail="ناشر غیرفعال است")
+    row = await set_desired_video(
+        publisher_id,
+        bool(body.enabled),
+        body.facing,
+        push=True,
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+    return {"publisher": public_publisher(row, include_detail=True)}
+
+
 @router.post("/api/publishers/{publisher_id}/rotate-secret")
 async def rotate_secret(publisher_id: str, _admin: dict = Depends(require_admin)):
     secret = generate_secret(32)
@@ -569,6 +625,9 @@ async def rotate_secret(publisher_id: str, _admin: dict = Depends(require_admin)
         UPDATE publishers SET secret_hash = %s, updated_at = NOW(),
           desired_mode = 'idle',
           selected_inputs = %s::jsonb,
+          desired_video = FALSE,
+          actual_video = FALSE,
+          video_last_error = NULL,
           device_connected = FALSE
         WHERE id = %s
         RETURNING {PUBLISHER_COLUMNS}
@@ -585,6 +644,7 @@ async def rotate_secret(publisher_id: str, _admin: dict = Depends(require_admin)
     device_state.clear(publisher_id)
     await hub.push_desired(publisher_id, "idle")
     await hub.push_desired_inputs(publisher_id, preserved)
+    await hub.push_desired_video(publisher_id, False, normalize_video_facing(row.get("video_facing")))
     return {"publisher": public_publisher(row, secret, include_detail=True)}
 
 
@@ -1058,8 +1118,15 @@ async def listen_token(
     if not pub["enabled"]:
         raise HTTPException(status_code=403, detail="ناشر غیرفعال است")
 
+    kind = str(body.kind or "audio").strip().lower()
+    if kind not in {"audio", "video"}:
+        raise HTTPException(status_code=400, detail="نوع گوش دادن نامعتبر است")
+
     slot = body.slot
-    if slot is not None:
+    if kind == "video":
+        stream_path = video_stream_path(pub["stream_path"])
+        slot = None
+    elif slot is not None:
         if slot < 0 or slot >= MAX_INPUTS:
             raise HTTPException(status_code=400, detail="اسلات نامعتبر است")
         selected = parse_selected_inputs(pub.get("selected_inputs"))
@@ -1084,6 +1151,7 @@ async def listen_token(
         "token": token,
         "expiresIn": settings.listen_token_ttl_seconds,
         "slot": slot,
+        "kind": kind,
         "streamPath": stream_path,
         "whepUrl": f"https://{settings.domain}/{stream_path}/whep",
         "authorization": f"Bearer __listen__:{token}",

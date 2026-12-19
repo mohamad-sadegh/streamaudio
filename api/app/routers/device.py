@@ -19,6 +19,7 @@ from app.device_state import device_state
 from app.password import verify_password
 from app.publisher_inputs import (
     desired_inputs_wire,
+    normalize_video_facing,
     parse_selected_inputs,
     rollup_mode,
     selected_inputs_json,
@@ -41,6 +42,7 @@ PUBLISHER_SELECT = """
            device_last_seen_at, device_last_error, selected_inputs,
            available_inputs, noise_reduction, noise_filter_level,
            recording_schedule, upload_schedule,
+           desired_video, actual_video, video_facing, video_last_error,
            created_at, updated_at
     FROM publishers
 """
@@ -51,6 +53,7 @@ PUBLISHER_RETURNING = """
     device_last_seen_at, device_last_error, selected_inputs,
     available_inputs, noise_reduction, noise_filter_level,
     recording_schedule, upload_schedule,
+    desired_video, actual_video, video_facing, video_last_error,
     created_at, updated_at
 """
 
@@ -129,7 +132,8 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
     row = await db.fetch_one(
         """
         SELECT desired_mode, selected_inputs, noise_reduction, noise_filter_level,
-               recording_schedule, upload_schedule, unlock_expression
+               recording_schedule, upload_schedule, unlock_expression,
+               desired_video, video_facing
         FROM publishers WHERE id = %s
         """,
         (publisher_id,),
@@ -145,6 +149,8 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
         noise_filter_level = 70 if (bool(row.get("noise_reduction", True)) if row else True) else 0
     unlock_expression = (row.get("unlock_expression") or "").strip() if row else ""
     schedules = _schedules_payload(row)
+    desired_video = bool(row.get("desired_video")) if row else False
+    video_facing = normalize_video_facing(row.get("video_facing") if row else None)
     await ws.send_text(
         json.dumps(
             {
@@ -160,6 +166,16 @@ async def _send_desired_bundle(ws: WebSocket, publisher_id: str) -> None:
             {
                 "type": "desired_inputs",
                 "inputs": desired_inputs_wire(selected),
+            },
+            ensure_ascii=False,
+        )
+    )
+    await ws.send_text(
+        json.dumps(
+            {
+                "type": "desired_video",
+                "enabled": desired_video,
+                "facing": video_facing,
             },
             ensure_ascii=False,
         )
@@ -444,6 +460,27 @@ async def _handle_device_message(
             WHERE id = %s
             """,
             (publisher_id,),
+        )
+        return
+
+    if msg_type == "actual_video":
+        enabled = bool(msg.get("enabled"))
+        facing = normalize_video_facing(msg.get("facing"))
+        error = msg.get("error")
+        error_text = None
+        if error is not None:
+            error_text = str(error).strip()[:500] or None
+        await db.execute(
+            """
+            UPDATE publishers
+            SET actual_video = %s,
+                video_facing = %s,
+                video_last_error = %s,
+                device_last_seen_at = NOW(),
+                device_connected = TRUE
+            WHERE id = %s
+            """,
+            (enabled, facing, error_text, publisher_id),
         )
         return
 
@@ -733,3 +770,43 @@ async def set_slot_desired_mode(
     if not found:
         return None
     return await set_selected_inputs(publisher_id, selected, push=push)
+
+
+async def set_desired_video(
+    publisher_id: str,
+    enabled: bool,
+    facing: str | None = None,
+    *,
+    push: bool = True,
+) -> dict[str, Any] | None:
+    """Device-level camera stream desired state (independent of mic slots)."""
+    row = await db.fetch_one(
+        "SELECT video_facing FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
+    if not row:
+        return None
+    facing_norm = normalize_video_facing(
+        facing if facing is not None else row.get("video_facing")
+    )
+    updated = await db.fetch_one(
+        f"""
+        UPDATE publishers
+        SET desired_video = %s,
+            video_facing = %s,
+            video_last_error = CASE WHEN %s THEN NULL ELSE video_last_error END,
+            updated_at = NOW()
+        WHERE id = %s
+        RETURNING {PUBLISHER_RETURNING}
+        """,
+        (bool(enabled), facing_norm, bool(enabled), publisher_id),
+    )
+    if not updated:
+        return None
+    if push:
+        await hub.push_desired_video(
+            publisher_id,
+            bool(updated.get("desired_video")),
+            normalize_video_facing(updated.get("video_facing")),
+        )
+    return updated
