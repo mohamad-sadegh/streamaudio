@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { Auth } from "./api.js";
+import { Auth, SESSION_LOST_EVENT } from "./api.js";
 import AdminLayout from "./components/AdminLayout.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import OverviewPage from "./pages/OverviewPage.jsx";
@@ -12,6 +12,8 @@ import ListenPage from "./pages/ListenPage.jsx";
 import FilesPage from "./pages/FilesPage.jsx";
 import PublisherFilesPage from "./pages/PublisherFilesPage.jsx";
 import SttPage from "./pages/SttPage.jsx";
+import LogsPage from "./pages/LogsPage.jsx";
+import DevicesPage from "./pages/DevicesPage.jsx";
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -22,6 +24,14 @@ export default function App() {
       .then((data) => setUser(data))
       .catch(() => setUser(null))
       .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    function onSessionLost() {
+      setUser(null);
+    }
+    window.addEventListener(SESSION_LOST_EVENT, onSessionLost);
+    return () => window.removeEventListener(SESSION_LOST_EVENT, onSessionLost);
   }, []);
 
   if (loading) {
@@ -62,6 +72,9 @@ export default function App() {
         <Route path="/publishers/:id" element={<PublisherManagePage />} />
         <Route path="/users" element={<UsersPage user={user} />} />
         <Route path="/roles" element={<RolesPage />} />
+        <Route path="/logs" element={<LogsPage />} />
+        <Route path="/logs/logins" element={<LogsPage loginsOnly />} />
+        <Route path="/logs/devices" element={<DevicesPage />} />
         <Route path="/listen/:id" element={<ListenPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

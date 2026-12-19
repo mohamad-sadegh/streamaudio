@@ -76,6 +76,7 @@ export default function PublisherManagePage() {
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [slotBusy, setSlotBusy] = useState(null);
   const [videoBusy, setVideoBusy] = useState(false);
+  const [mediaTab, setMediaTab] = useState("audio");
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const unlockRef = useRef(null);
   const syncingInputsRef = useRef(false);
@@ -435,129 +436,174 @@ export default function PublisherManagePage() {
         </div>
       ) : null}
 
-      {publisher.videoLastError ? (
-        <div className="manage-alert danger" role="alert">
-          <strong>خطای ویدیو</strong>
-          <p>{publisher.videoLastError}</p>
-        </div>
-      ) : null}
+      <div className="manage-media-tabs" role="tablist" aria-label="صدا و ویدیو">
+        <button
+          type="button"
+          role="tab"
+          id="manage-tab-audio"
+          aria-selected={mediaTab === "audio"}
+          aria-controls="manage-panel-audio"
+          className={mediaTab === "audio" ? "on" : ""}
+          onClick={() => setMediaTab("audio")}
+        >
+          Audio
+          {selected.some((item) => isStreamingMode(item.desiredMode)) ? (
+            <span className="tab-live" aria-hidden />
+          ) : null}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="manage-tab-video"
+          aria-selected={mediaTab === "video"}
+          aria-controls="manage-panel-video"
+          className={mediaTab === "video" ? "on" : ""}
+          onClick={() => setMediaTab("video")}
+        >
+          Video
+          {publisher.desiredVideo || publisher.actualVideo ? (
+            <span className="tab-live" aria-hidden />
+          ) : null}
+        </button>
+      </div>
 
-      <section className="video-section" aria-label="ویدیو">
-        <VideoWatchPanel
-          publisherId={publisher.id}
-          active={Boolean(publisher.actualVideo)}
-          deviceError={publisher.videoLastError || ""}
-          facing={publisher.videoFacing || "back"}
-          canControl={Boolean(publisher.enabled) && !videoBusy}
-          controlBusy={videoBusy}
-          desiredOn={Boolean(publisher.desiredVideo)}
-          onStart={() => setVideo({ enabled: true })}
-          onStop={() => setVideo({ enabled: false })}
-          onFacing={(nextFacing) =>
-            setVideo({
-              enabled: Boolean(publisher.desiredVideo),
-              facing: nextFacing,
-            })
-          }
-        />
-      </section>
+      <div
+        id="manage-panel-audio"
+        role="tabpanel"
+        aria-labelledby="manage-tab-audio"
+        hidden={mediaTab !== "audio"}
+      >
+        {selected.length > 0 ? (
+          <section className="slot-grid" aria-label="اسلات‌ها">
+            {selected.map((item) => {
+              const actual = actualBySlot.get(item.slot);
+              const actualMode = actual?.mode || "idle";
+              const controlBusy = slotBusy?.startsWith(`${item.slot}:`);
+              const canStart = publisher.enabled && !controlBusy;
+              const streamOn = isStreamingMode(item.desiredMode);
+              const actualStream = isStreamingMode(actualMode);
+              const recordingOn =
+                item.desiredMode === "recording" || item.desiredMode === "both";
+              const live = actualStream || streamOn;
 
-      {selected.length > 0 ? (
-        <section className="slot-grid" aria-label="اسلات‌ها">
-          {selected.map((item) => {
-            const actual = actualBySlot.get(item.slot);
-            const actualMode = actual?.mode || "idle";
-            const controlBusy = slotBusy?.startsWith(`${item.slot}:`);
-            const canStart = publisher.enabled && !controlBusy;
-            const streamOn = isStreamingMode(item.desiredMode);
-            const actualStream = isStreamingMode(actualMode);
-            const recordingOn =
-              item.desiredMode === "recording" || item.desiredMode === "both";
-            const live = actualStream || streamOn;
+              return (
+                <article
+                  key={item.slot}
+                  className={`slot-card ${live ? "live" : ""}`}
+                >
+                  {actual?.error ? (
+                    <p className="error small">{actual.error}</p>
+                  ) : null}
 
-            return (
-              <article
-                key={item.slot}
-                className={`slot-card ${live ? "live" : ""}`}
-              >
-                {actual?.error ? (
-                  <p className="error small">{actual.error}</p>
-                ) : null}
-
-                <SlotListenPanel
-                  publisherId={publisher.id}
-                  slot={item.slot}
-                  active={actualStream}
-                  deviceError={actual?.error || ""}
-                  gain={item.gain ?? 1}
-                  volume={item.volume ?? 1}
-                  noiseFilterLevel={noiseFilterLevel}
-                  noiseBusy={noiseBusy}
-                  onNoiseFilterChange={onNoiseFilterChange}
-                  onNoiseFilterCommit={setNoiseFilterLevel}
-                  telemetry={publisher.telemetry || []}
-                  streamOn={streamOn}
-                  recordingOn={recordingOn}
-                  canStart={canStart}
-                  controlBusy={Boolean(controlBusy)}
-                  desiredIdle={item.desiredMode === "idle"}
-                  onStream={() => {
-                    // Toggle stream on this slot only; keep record if already on.
-                    const next = streamOn
-                      ? recordingOn
-                        ? "recording"
-                        : "idle"
-                      : recordingOn
-                        ? "both"
-                        : "streaming";
-                    setSlotMode(item.slot, next);
-                  }}
-                  onRecord={() => {
-                    // Toggle record on this slot only; keep stream if already on.
-                    const next = recordingOn
-                      ? streamOn
-                        ? "streaming"
-                        : "idle"
-                      : streamOn
-                        ? "both"
-                        : "recording";
-                    setSlotMode(item.slot, next);
-                  }}
-                  onStop={() => setSlotMode(item.slot, "idle")}
-                  renderHeader={({ listenButton }) => (
-                    <div className="slot-card-head">
-                      <div className="slot-card-title">
-                        <span className={`dot ${live ? "on" : ""}`} />
-                        <strong>{item.label || `EX${item.slot + 1}`}</strong>
+                  <SlotListenPanel
+                    publisherId={publisher.id}
+                    slot={item.slot}
+                    active={actualStream}
+                    deviceError={actual?.error || ""}
+                    gain={item.gain ?? 1}
+                    volume={item.volume ?? 1}
+                    noiseFilterLevel={noiseFilterLevel}
+                    noiseBusy={noiseBusy}
+                    onNoiseFilterChange={onNoiseFilterChange}
+                    onNoiseFilterCommit={setNoiseFilterLevel}
+                    telemetry={publisher.telemetry || []}
+                    streamOn={streamOn}
+                    recordingOn={recordingOn}
+                    canStart={canStart}
+                    controlBusy={Boolean(controlBusy)}
+                    desiredIdle={item.desiredMode === "idle"}
+                    onStream={() => {
+                      // Toggle stream on this slot only; keep record if already on.
+                      const next = streamOn
+                        ? recordingOn
+                          ? "recording"
+                          : "idle"
+                        : recordingOn
+                          ? "both"
+                          : "streaming";
+                      setSlotMode(item.slot, next);
+                    }}
+                    onRecord={() => {
+                      // Toggle record on this slot only; keep stream if already on.
+                      const next = recordingOn
+                        ? streamOn
+                          ? "streaming"
+                          : "idle"
+                        : streamOn
+                          ? "both"
+                          : "recording";
+                      setSlotMode(item.slot, next);
+                    }}
+                    onStop={() => setSlotMode(item.slot, "idle")}
+                    renderHeader={({ listenButton }) => (
+                      <div className="slot-card-head">
+                        <div className="slot-card-title">
+                          <span className={`dot ${live ? "on" : ""}`} />
+                          <strong>{item.label || `EX${item.slot + 1}`}</strong>
+                        </div>
+                        <div className="slot-card-status">
+                          <span className={`live-pill ${live ? "hot" : ""}`}>
+                            {live ? "فعال" : "آماده"}
+                          </span>
+                          {listenButton}
+                        </div>
                       </div>
-                      <div className="slot-card-status">
-                        <span className={`live-pill ${live ? "hot" : ""}`}>
-                          {live ? "فعال" : "آماده"}
-                        </span>
-                        {listenButton}
-                      </div>
-                    </div>
-                  )}
-                />
-              </article>
-            );
-          })}
+                    )}
+                  />
+                </article>
+              );
+            })}
+          </section>
+        ) : (
+          <section className="panel manage-empty-inline" aria-label="اسلات‌ها">
+            <p className="muted">
+              {!publisher.deviceConnected
+                ? "در انتظار اتصال دستگاه… پس از وصل شدن، همه ورودی‌ها خودکار انتخاب می‌شوند."
+                : available.length === 0
+                  ? busy
+                    ? "در حال آماده‌سازی ورودی‌ها…"
+                    : "دستگاه وصل است — در انتظار لیست ورودی از گوشی…"
+                  : busy
+                    ? "در حال انتخاب خودکار ورودی‌ها…"
+                    : "در حال آماده‌سازی اسلات‌ها…"}
+            </p>
+          </section>
+        )}
+      </div>
+
+      <div
+        id="manage-panel-video"
+        role="tabpanel"
+        aria-labelledby="manage-tab-video"
+        hidden={mediaTab !== "video"}
+      >
+        {publisher.videoLastError ? (
+          <div className="manage-alert danger" role="alert">
+            <strong>خطای ویدیو</strong>
+            <p>{publisher.videoLastError}</p>
+          </div>
+        ) : null}
+
+        <section className="video-section" aria-label="ویدیو">
+          <VideoWatchPanel
+            publisherId={publisher.id}
+            active={Boolean(publisher.actualVideo)}
+            deviceError={publisher.videoLastError || ""}
+            facing={publisher.videoFacing || "back"}
+            canControl={Boolean(publisher.enabled) && !videoBusy}
+            controlBusy={videoBusy}
+            desiredOn={Boolean(publisher.desiredVideo)}
+            onStart={() => setVideo({ enabled: true })}
+            onStop={() => setVideo({ enabled: false })}
+            onFacing={(nextFacing) =>
+              setVideo({
+                enabled: Boolean(publisher.desiredVideo),
+                facing: nextFacing,
+              })
+            }
+          />
         </section>
-      ) : (
-        <section className="panel manage-empty-inline" aria-label="اسلات‌ها">
-          <p className="muted">
-            {!publisher.deviceConnected
-              ? "در انتظار اتصال دستگاه… پس از وصل شدن، همه ورودی‌ها خودکار انتخاب می‌شوند."
-              : available.length === 0
-                ? busy
-                  ? "در حال آماده‌سازی ورودی‌ها…"
-                  : "دستگاه وصل است — در انتظار لیست ورودی از گوشی…"
-                : busy
-                  ? "در حال انتخاب خودکار ورودی‌ها…"
-                  : "در حال آماده‌سازی اسلات‌ها…"}
-          </p>
-        </section>
-      )}
+      </div>
 
       <ScheduleSetupModal
         open={scheduleOpen}

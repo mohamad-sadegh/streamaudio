@@ -487,6 +487,9 @@ export default function FileManager({ publisherId = null }) {
     }
 
     const res = await fetch(url, { credentials: "include" });
+    if (res.status === 401) {
+      window.dispatchEvent(new Event("sa:session-lost"));
+    }
     if (!res.ok) {
       let detail = "";
       try {

@@ -1640,9 +1640,56 @@ html[dir="rtl"] .switch.on .switch-track::after {
   accent-color: var(--accent);
 }
 
+.manage-media-tabs {
+  display: flex;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.manage-media-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 6.5rem;
+  justify-content: center;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.manage-media-tabs button:hover {
+  color: var(--ink);
+  background: var(--hover-bg);
+}
+
+.manage-media-tabs button.on {
+  color: var(--accent-on);
+  background: var(--accent);
+}
+
+.manage-media-tabs .tab-live {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.manage-page [role="tabpanel"][hidden] {
+  display: none;
+}
+
 .video-section {
   width: 100%;
-  margin-bottom: 1rem;
 }
 
 .video-card .video-controls {
@@ -3841,4 +3888,76 @@ audio {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
+}
+
+.audit-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.7rem;
+  margin: 0 0 1.1rem;
+}
+
+.audit-filters select {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--input-bg);
+  color: var(--ink);
+  padding: 0.75rem 0.9rem;
+}
+
+.audit-row {
+  padding: 0;
+  align-items: stretch;
+}
+
+.audit-row-main {
+  width: 100%;
+  text-align: right;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 0.9rem 1rem;
+  cursor: pointer;
+}
+
+.audit-row.is-open {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+.audit-details {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  direction: ltr;
+  text-align: left;
+}
+
+.audit-pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 1rem;
+}
+
+.audit-section-title {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.tag.outcome-success {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent-2);
+}
+
+.tag.outcome-failure,
+.tag.outcome-denied {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
 }

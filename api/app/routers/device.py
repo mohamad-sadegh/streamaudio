@@ -10,10 +10,12 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, Header, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, File, Header, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 
 from app import db
+from app.audit import mode_action_label, write_audit
 from app.control_hub import hub
+from app.request_context import current_ws_meta, meta_from_request, meta_from_websocket
 from app.control_modes import merge_mode, mode_to_flags, normalize_mode
 from app.device_state import device_state
 from app.password import verify_password
@@ -76,9 +78,23 @@ def _parse_bearer(header: str | None) -> tuple[str, str] | None:
 
 async def authenticate_publisher_http(
     authorization: str | None,
+    *,
+    request: Request | None = None,
+    log_failure: bool = False,
 ) -> dict[str, Any]:
     creds = _parse_bearer(authorization)
+    meta = meta_from_request(request) if request is not None else None
     if creds is None:
+        if log_failure:
+            await write_audit(
+                category="device",
+                action="device.auth.failure",
+                outcome="denied",
+                actor_type="anonymous",
+                message="احراز هویت دستگاه ناموفق: اعتبارنامه ارسال نشد",
+                details={"reason": "missing_credentials", "channel": "http"},
+                meta=meta,
+            )
         raise HTTPException(status_code=401, detail="احراز هویت لازم است")
     username, secret = creds
     pub = await db.fetch_one(
@@ -86,13 +102,37 @@ async def authenticate_publisher_http(
         (username,),
     )
     if not pub or not pub["enabled"]:
+        if log_failure:
+            await write_audit(
+                category="device",
+                action="device.auth.failure",
+                outcome="denied",
+                actor_type="publisher",
+                actor_name=username,
+                message=f"ورود دستگاه «{username}» رد شد",
+                details={"reason": "disabled_or_unknown", "channel": "http"},
+                meta=meta,
+            )
         raise HTTPException(status_code=403, detail="دسترسی رد شد")
     if not verify_password(pub["secret_hash"], secret):
+        if log_failure:
+            await write_audit(
+                category="device",
+                action="device.auth.failure",
+                outcome="failure",
+                actor_type="publisher",
+                actor_id=str(pub["id"]),
+                actor_name=username,
+                message=f"ورود دستگاه «{username}» ناموفق بود",
+                details={"reason": "bad_secret", "channel": "http"},
+                meta=meta,
+            )
         raise HTTPException(status_code=403, detail="دسترسی رد شد")
     return pub
 
 
 async def _authenticate_publisher(ws: WebSocket) -> dict[str, Any] | None:
+    meta = meta_from_websocket(ws)
     creds = _parse_bearer(ws.headers.get("authorization"))
     if creds is None:
         token = ws.query_params.get("token") or ""
@@ -100,6 +140,15 @@ async def _authenticate_publisher(ws: WebSocket) -> dict[str, Any] | None:
             user, secret = token.split(":", 1)
             creds = (user.strip(), secret.strip()) if user.strip() and secret.strip() else None
     if creds is None:
+        await write_audit(
+            category="device",
+            action="device.auth.failure",
+            outcome="denied",
+            actor_type="anonymous",
+            message="اتصال دستگاه رد شد: اعتبارنامه ارسال نشد",
+            details={"reason": "missing_credentials", "channel": "ws"},
+            meta=meta,
+        )
         await ws.close(code=4401)
         return None
 
@@ -109,9 +158,30 @@ async def _authenticate_publisher(ws: WebSocket) -> dict[str, Any] | None:
         (username,),
     )
     if not pub or not pub["enabled"]:
+        await write_audit(
+            category="device",
+            action="device.auth.failure",
+            outcome="denied",
+            actor_type="publisher",
+            actor_name=username,
+            message=f"اتصال دستگاه «{username}» رد شد",
+            details={"reason": "disabled_or_unknown", "channel": "ws"},
+            meta=meta,
+        )
         await ws.close(code=4403)
         return None
     if not verify_password(pub["secret_hash"], secret):
+        await write_audit(
+            category="device",
+            action="device.auth.failure",
+            outcome="failure",
+            actor_type="publisher",
+            actor_id=str(pub["id"]),
+            actor_name=username,
+            message=f"اتصال دستگاه «{username}» ناموفق بود",
+            details={"reason": "bad_secret", "channel": "ws"},
+            meta=meta,
+        )
         await ws.close(code=4403)
         return None
     return pub
@@ -248,7 +318,39 @@ async def device_ws(ws: WebSocket) -> None:
         return
 
     publisher_id = str(pub["id"])
+    ws_meta = meta_from_websocket(ws)
+    ws_token = current_ws_meta.set(ws_meta)
+    replaced = hub.is_connected(publisher_id)
     await hub.connect(publisher_id, ws)
+    await write_audit(
+        category="device",
+        action="device.connect",
+        outcome="success",
+        actor_type="publisher",
+        actor_id=publisher_id,
+        actor_name=str(pub.get("username") or ""),
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(pub.get("username") or ""),
+        message=f"دستگاه «{pub.get('username')}» متصل شد ({ws_meta.get('device_label')})",
+        details={"replacedPrevious": replaced},
+        meta=ws_meta,
+    )
+    if replaced:
+        await write_audit(
+            category="device",
+            action="device.replaced",
+            outcome="success",
+            actor_type="publisher",
+            actor_id=publisher_id,
+            actor_name=str(pub.get("username") or ""),
+            resource_type="publisher",
+            resource_id=publisher_id,
+            resource_name=str(pub.get("username") or ""),
+            message=f"اتصال قبلی دستگاه «{pub.get('username')}» قطع شد",
+            details={"reason": "new_device_login"},
+            meta=ws_meta,
+        )
     await db.execute(
         """
         UPDATE publishers
@@ -293,7 +395,8 @@ async def device_ws(ws: WebSocket) -> None:
         logger.warning("Device WS error publisher=%s: %s", publisher_id, err)
     finally:
         await hub.disconnect(publisher_id, ws)
-        if not hub.is_connected(publisher_id):
+        still_connected = hub.is_connected(publisher_id)
+        if not still_connected:
             # Keep phone file cache — reconnect often follows within seconds and
             # wiping inventory made admin sync throw "دستگاه قطع شد".
             await db.execute(
@@ -305,6 +408,20 @@ async def device_ws(ws: WebSocket) -> None:
                 """,
                 (publisher_id,),
             )
+            await write_audit(
+                category="device",
+                action="device.disconnect",
+                outcome="success",
+                actor_type="publisher",
+                actor_id=publisher_id,
+                actor_name=str(pub.get("username") or ""),
+                resource_type="publisher",
+                resource_id=publisher_id,
+                resource_name=str(pub.get("username") or ""),
+                message=f"دستگاه «{pub.get('username')}» قطع شد",
+                meta=ws_meta,
+            )
+        current_ws_meta.reset(ws_token)
 
 
 async def _handle_device_message(
@@ -333,6 +450,22 @@ async def _handle_device_message(
             """,
             (publisher_id,),
         )
+        pub = await db.fetch_one(
+            "SELECT username FROM publishers WHERE id = %s",
+            (publisher_id,),
+        )
+        await write_audit(
+            category="device",
+            action="device.hello",
+            outcome="success",
+            actor_type="publisher",
+            actor_id=publisher_id,
+            actor_name=str((pub or {}).get("username") or ""),
+            resource_type="publisher",
+            resource_id=publisher_id,
+            resource_name=str((pub or {}).get("username") or ""),
+            message=f"ورود/معرفی دستگاه «{(pub or {}).get('username') or publisher_id}»",
+        )
         await _send_desired_bundle(ws, publisher_id)
         await ws.send_text(
             json.dumps({"type": "request_inventory"}, ensure_ascii=False)
@@ -347,6 +480,24 @@ async def _handle_device_message(
             )
             return
         await set_desired_mode(publisher_id, mode, push=False)
+        action, verb = mode_action_label(mode)
+        pub = await db.fetch_one(
+            "SELECT username FROM publishers WHERE id = %s",
+            (publisher_id,),
+        )
+        await write_audit(
+            category="stream",
+            action=action,
+            outcome="success",
+            actor_type="publisher",
+            actor_id=publisher_id,
+            actor_name=str((pub or {}).get("username") or ""),
+            resource_type="publisher",
+            resource_id=publisher_id,
+            resource_name=str((pub or {}).get("username") or ""),
+            message=f"{verb} از دستگاه «{(pub or {}).get('username') or publisher_id}»",
+            details={"mode": mode, "source": "device"},
+        )
         await ws.send_text(
             json.dumps({"type": "desired", "mode": mode}, ensure_ascii=False)
         )
@@ -376,6 +527,20 @@ async def _handle_device_message(
                 )
             )
             return
+        action, verb = mode_action_label(mode)
+        await write_audit(
+            category="stream",
+            action=action,
+            outcome="success",
+            actor_type="publisher",
+            actor_id=publisher_id,
+            actor_name=str(updated.get("username") or ""),
+            resource_type="publisher",
+            resource_id=publisher_id,
+            resource_name=str(updated.get("username") or ""),
+            message=f"{verb} اسلات {slot} از دستگاه «{updated.get('username')}»",
+            details={"mode": mode, "slot": slot, "source": "device"},
+        )
         return
 
     if msg_type == "actual":
@@ -509,10 +674,13 @@ async def _handle_device_message(
 
 @router.get("/api/device/files/manifest")
 async def device_files_manifest(
+    request: Request,
     authorization: str | None = Header(default=None),
     sync_from: str | None = Query(default=None, alias="from"),
 ):
-    pub = await authenticate_publisher_http(authorization)
+    pub = await authenticate_publisher_http(
+        authorization, request=request, log_failure=True
+    )
     publisher_id = str(pub["id"])
     upload = parse_upload_schedule(pub.get("upload_schedule"))
     from_date = sync_from or upload.get("syncFromDate")
@@ -545,10 +713,13 @@ async def device_files_manifest(
 
 @router.post("/api/device/files/upload")
 async def device_files_upload(
+    request: Request,
     authorization: str | None = Header(default=None),
     file: UploadFile = File(...),
 ):
-    pub = await authenticate_publisher_http(authorization)
+    pub = await authenticate_publisher_http(
+        authorization, request=request, log_failure=True
+    )
     publisher_id = str(pub["id"])
     original_name = Path(file.filename or "upload.bin").name
     lower = original_name.lower()
@@ -651,6 +822,23 @@ async def device_files_upload(
                         "endedAt": row.get("ended_at"),
                     }
                 )
+        await write_audit(
+            category="file",
+            action="file.device_upload",
+            outcome="success",
+            actor_type="publisher",
+            actor_id=publisher_id,
+            actor_name=str(pub.get("username") or ""),
+            resource_type="publisher",
+            resource_id=publisher_id,
+            resource_name=str(pub.get("username") or ""),
+            message=f"آپلود {len(saved)} فایل از دستگاه «{pub.get('username')}»",
+            details={
+                "count": len(saved),
+                "filenames": [item.get("filename") for item in saved][:20],
+            },
+            meta=meta_from_request(request),
+        )
         return {"ok": True, "files": saved, "count": len(saved)}
     finally:
         tmp_path.unlink(missing_ok=True)

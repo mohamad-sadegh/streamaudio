@@ -162,6 +162,58 @@ async def migrate() -> None:
 
             CREATE INDEX IF NOT EXISTS stt_transcripts_created_idx
               ON stt_transcripts (created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS admin_sessions (
+              id UUID PRIMARY KEY,
+              admin_id UUID NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+              ip TEXT NOT NULL DEFAULT '',
+              user_agent TEXT NOT NULL DEFAULT '',
+              device_label TEXT NOT NULL DEFAULT '',
+              browser TEXT NOT NULL DEFAULT '',
+              os TEXT NOT NULL DEFAULT '',
+              device_type TEXT NOT NULL DEFAULT 'unknown',
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              expires_at TIMESTAMPTZ NOT NULL,
+              revoked_at TIMESTAMPTZ,
+              revoke_reason TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS admin_sessions_admin_revoked_idx
+              ON admin_sessions (admin_id, revoked_at);
+            CREATE INDEX IF NOT EXISTS admin_sessions_expires_idx
+              ON admin_sessions (expires_at);
+
+            CREATE TABLE IF NOT EXISTS audit_logs (
+              id UUID PRIMARY KEY,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              category TEXT NOT NULL,
+              action TEXT NOT NULL,
+              outcome TEXT NOT NULL DEFAULT 'success',
+              actor_type TEXT NOT NULL DEFAULT 'anonymous',
+              actor_id TEXT,
+              actor_name TEXT,
+              session_id UUID,
+              ip TEXT NOT NULL DEFAULT '',
+              user_agent TEXT NOT NULL DEFAULT '',
+              device_label TEXT NOT NULL DEFAULT '',
+              resource_type TEXT,
+              resource_id TEXT,
+              resource_name TEXT,
+              message TEXT NOT NULL DEFAULT '',
+              details JSONB NOT NULL DEFAULT '{}'::jsonb
+            );
+
+            CREATE INDEX IF NOT EXISTS audit_logs_created_idx
+              ON audit_logs (created_at DESC);
+            CREATE INDEX IF NOT EXISTS audit_logs_category_idx
+              ON audit_logs (category, created_at DESC);
+            CREATE INDEX IF NOT EXISTS audit_logs_action_idx
+              ON audit_logs (action, created_at DESC);
+            CREATE INDEX IF NOT EXISTS audit_logs_actor_name_idx
+              ON audit_logs (actor_name);
+            CREATE INDEX IF NOT EXISTS audit_logs_ip_idx
+              ON audit_logs (ip);
             """
         )
     logger.info("Migrations applied")
@@ -216,14 +268,14 @@ async def backfill_unlock_expressions() -> None:
         logger.info("Backfilled unlock expressions for %s publishers", len(rows))
 
 
-async def bootstrap_admin() -> None:
+async def bootstrap_admin() -> str | None:
     settings = get_settings()
     async with get_pool().connection() as conn:
         cur = await conn.execute("SELECT id FROM admins LIMIT 1")
         existing = await cur.fetchone()
         if existing:
             logger.info("Admin already exists — skip bootstrap")
-            return
+            return None
 
         if not settings.admin_bootstrap_password:
             raise RuntimeError(
@@ -239,6 +291,7 @@ async def bootstrap_admin() -> None:
             (str(uuid.uuid4()), settings.admin_bootstrap_user, password_hash),
         )
         logger.info("Bootstrapped admin user: %s", settings.admin_bootstrap_user)
+        return settings.admin_bootstrap_user
 
 
 async def fetch_one(sql: str, params: tuple[Any, ...] | list[Any] = ()) -> dict | None:

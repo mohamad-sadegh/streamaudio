@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app import db
 from app import stt as stt_engine
+from app.audit import audit_admin
 from app.config import get_settings
 from app.security import require_admin
 
@@ -92,7 +93,7 @@ async def list_transcripts(
 @router.delete("/api/stt/transcripts/{transcript_id}")
 async def delete_transcript(
     transcript_id: str,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     try:
         uuid.UUID(transcript_id)
@@ -105,12 +106,20 @@ async def delete_transcript(
     )
     if not deleted:
         raise HTTPException(status_code=404, detail="یافت نشد")
+    await audit_admin(
+        admin,
+        category="stt",
+        action="stt.delete",
+        message="حذف متن گفتار",
+        resource_type="transcript",
+        resource_id=transcript_id,
+    )
     return {"ok": True}
 
 
 @router.post("/api/stt/transcribe")
 async def transcribe(
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
     audio: UploadFile = File(...),
     source: str = Form("file"),
     persist: str = Form("true"),
@@ -163,7 +172,7 @@ async def transcribe(
     row_out: dict[str, Any] | None = None
 
     if should_persist and text:
-        admin_id = _admin.get("sub")
+        admin_id = admin.get("sub")
         new_id = str(uuid.uuid4())
         await db.execute(
             """
@@ -191,6 +200,22 @@ async def transcribe(
         if saved:
             row_out = _public_row(saved)
 
+    await audit_admin(
+        admin,
+        category="stt",
+        action="stt.transcribe",
+        message="تبدیل گفتار به متن",
+        resource_type="transcript",
+        resource_id=str(row_out["id"]) if row_out else None,
+        resource_name=display_name,
+        details={
+            "source": source_clean,
+            "filename": display_name,
+            "durationMs": duration_ms,
+            "persisted": bool(row_out),
+            "empty": not bool(text),
+        },
+    )
     return {
         "text": text,
         "empty": not bool(text),

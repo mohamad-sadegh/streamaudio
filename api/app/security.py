@@ -113,7 +113,10 @@ def clear_session_cookies(
     response.delete_cookie(settings.csrf_cookie_name, path="/")
 
 
-def require_admin(request: Request) -> dict[str, Any]:
+async def require_admin(request: Request) -> dict[str, Any]:
+    from app.audit import write_audit
+    from app.sessions import get_live_session, touch_session
+
     settings = get_settings()
     token = request.cookies.get(settings.cookie_name)
     if not token:
@@ -127,11 +130,29 @@ def require_admin(request: Request) -> dict[str, Any]:
     if payload.get("typ") != "admin":
         raise HTTPException(status_code=401, detail="غیرمجاز")
 
+    session_id = str(payload.get("jti") or "").strip()
+    session = await get_live_session(session_id)
+    if session is None or str(session.get("admin_id")) != str(payload.get("sub") or ""):
+        raise HTTPException(status_code=401, detail="غیرمجاز")
+
     method = request.method.upper()
     if method not in {"GET", "HEAD", "OPTIONS"}:
         csrf_header = request.headers.get("x-csrf-token")
         csrf_cookie = request.cookies.get(settings.csrf_cookie_name)
         if not csrf_header or not csrf_cookie or csrf_header != csrf_cookie:
+            await write_audit(
+                category="security",
+                action="security.csrf.failure",
+                outcome="denied",
+                actor_type="admin",
+                actor_id=str(payload.get("sub") or "") or None,
+                actor_name=str(payload.get("username") or "") or None,
+                session_id=session_id or None,
+                message="اعتبارسنجی CSRF ناموفق بود",
+                details={"method": method, "path": request.url.path},
+            )
             raise HTTPException(status_code=403, detail="اعتبارسنجی CSRF ناموفق بود")
 
+    await touch_session(session)
+    payload["session_id"] = session_id
     return payload

@@ -9,8 +9,10 @@ from pydantic import BaseModel
 from psycopg.errors import UniqueViolation
 
 from app import db
+from app.audit import audit_admin
 from app.password import hash_password
 from app.security import require_admin
+from app.sessions import revoke_admin_sessions
 
 router = APIRouter(tags=["users"])
 
@@ -89,7 +91,7 @@ async def list_users(_admin: dict = Depends(require_admin)):
 
 
 @router.post("/api/users", status_code=201)
-async def create_user(body: CreateUserBody, _admin: dict = Depends(require_admin)):
+async def create_user(body: CreateUserBody, admin: dict = Depends(require_admin)):
     username = _validate_username(body.username)
     password = _validate_password(body.password)
     password_hash = hash_password(password)
@@ -109,6 +111,15 @@ async def create_user(body: CreateUserBody, _admin: dict = Depends(require_admin
     except UniqueViolation:
         raise HTTPException(status_code=409, detail="این نام کاربری از قبل وجود دارد") from None
 
+    await audit_admin(
+        admin,
+        category="user",
+        action="user.create",
+        message=f"ایجاد کاربر «{username}»",
+        resource_type="admin",
+        resource_id=user_id,
+        resource_name=username,
+    )
     return {"user": public_user(row)}
 
 
@@ -116,17 +127,20 @@ async def create_user(body: CreateUserBody, _admin: dict = Depends(require_admin
 async def patch_user(
     user_id: str,
     body: PatchUserBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     fields: list[str] = []
     values: list[Any] = []
+    changed: list[str] = []
 
     if body.username is not None:
         fields.append("username = %s")
         values.append(_validate_username(body.username))
+        changed.append("username")
     if body.password is not None:
         fields.append("password_hash = %s")
         values.append(hash_password(_validate_password(body.password)))
+        changed.append("password")
 
     if not fields:
         raise HTTPException(status_code=400, detail="تغییری نیست")
@@ -147,6 +161,21 @@ async def patch_user(
 
     if not row:
         raise HTTPException(status_code=404, detail="پیدا نشد")
+
+    if "password" in changed:
+        await revoke_admin_sessions(user_id, "password_change")
+
+    action = "user.password_change" if changed == ["password"] else "user.update"
+    await audit_admin(
+        admin,
+        category="user",
+        action=action,
+        message=f"ویرایش کاربر «{row['username']}» ({'، '.join(changed)})",
+        resource_type="admin",
+        resource_id=str(row["id"]),
+        resource_name=row["username"],
+        details={"changed": changed},
+    )
     return {"user": public_user(row)}
 
 
@@ -159,7 +188,25 @@ async def delete_user(user_id: str, admin: dict = Depends(require_admin)):
     if count_row and count_row["n"] <= 1:
         raise HTTPException(status_code=400, detail="نمی‌توان آخرین مدیر را حذف کرد")
 
+    existing = await db.fetch_one(
+        "SELECT id, username FROM admins WHERE id = %s",
+        (user_id,),
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="پیدا نشد")
+
+    await revoke_admin_sessions(user_id, "user_deleted")
     deleted = await db.execute("DELETE FROM admins WHERE id = %s", (user_id,))
     if deleted == 0:
         raise HTTPException(status_code=404, detail="پیدا نشد")
+
+    await audit_admin(
+        admin,
+        category="user",
+        action="user.delete",
+        message=f"حذف کاربر «{existing['username']}»",
+        resource_type="admin",
+        resource_id=user_id,
+        resource_name=existing["username"],
+    )
     return {"ok": True}

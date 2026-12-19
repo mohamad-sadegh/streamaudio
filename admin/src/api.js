@@ -1,6 +1,14 @@
+export const SESSION_LOST_EVENT = "sa:session-lost";
+
 function csrfToken() {
   const match = document.cookie.match(/(?:^|; )sa_csrf=([^;]*)/);
   return match ? decodeURIComponent(match[1]) : "";
+}
+
+function notifyIfSessionLost(path, status) {
+  if (status !== 401) return;
+  if (path.startsWith("/api/auth/login") || path.startsWith("/api/auth/me")) return;
+  window.dispatchEvent(new Event(SESSION_LOST_EVENT));
 }
 
 function parseApiError(data, status) {
@@ -45,6 +53,7 @@ export async function api(path, options = {}) {
   }
 
   if (!res.ok) {
+    notifyIfSessionLost(path, res.status);
     throw parseApiError(data, res.status);
   }
 
@@ -78,10 +87,21 @@ export async function apiForm(path, formData, options = {}) {
   }
 
   if (!res.ok) {
+    notifyIfSessionLost(path, res.status);
     throw parseApiError(data, res.status);
   }
 
   return data;
+}
+
+function auditQuery(params = {}) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    search.set(key, String(value));
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : "";
 }
 
 export const Auth = {
@@ -179,6 +199,13 @@ export const Users = {
 
 export const Roles = {
   list: () => api("/api/roles"),
+};
+
+export const Audit = {
+  logs: (params) => api(`/api/audit/logs${auditQuery(params)}`),
+  logins: (params) => api(`/api/audit/logins${auditQuery(params)}`),
+  sessions: (params) => api(`/api/audit/sessions${auditQuery(params)}`),
+  devices: (params) => api(`/api/audit/devices${auditQuery(params)}`),
 };
 
 export const Stt = {

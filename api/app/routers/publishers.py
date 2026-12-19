@@ -55,6 +55,7 @@ from app.schedules import (
     validate_recording_schedule,
     validate_upload_schedule,
 )
+from app.audit import audit_admin, mode_action_label
 from app.security import generate_secret, require_admin, sign_listen_token
 
 router = APIRouter(tags=["publishers"])
@@ -287,7 +288,7 @@ async def get_publisher(publisher_id: str, _admin: dict = Depends(require_admin)
 
 @router.post("/api/publishers", status_code=201)
 async def create_publisher(
-    body: CreatePublisherBody, _admin: dict = Depends(require_admin)
+    body: CreatePublisherBody, admin: dict = Depends(require_admin)
 ):
     clean_user = body.username.strip().lower()
     if not clean_user:
@@ -331,6 +332,16 @@ async def create_publisher(
     except UniqueViolation:
         raise HTTPException(status_code=409, detail="این نام کاربری از قبل وجود دارد") from None
 
+    await audit_admin(
+        admin,
+        category="publisher",
+        action="publisher.create",
+        message=f"ایجاد ناشر «{clean_user}»",
+        resource_type="publisher",
+        resource_id=pub_id,
+        resource_name=clean_user,
+        details={"label": label_text},
+    )
     return {"publisher": public_publisher(row, secret, False)}
 
 
@@ -338,7 +349,7 @@ async def create_publisher(
 async def patch_publisher(
     publisher_id: str,
     body: PatchPublisherBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     fields: list[str] = []
     values: list[Any] = []
@@ -409,6 +420,30 @@ async def patch_publisher(
         await hub.push_unlock_expression(
             publisher_id, (row.get("unlock_expression") or "").strip()
         )
+    changed = []
+    if body.label is not None:
+        changed.append("label")
+    if body.enabled is not None:
+        changed.append("enabled")
+    if noise_changed:
+        changed.append("noise")
+    if unlock_changed:
+        changed.append("unlock")
+    name = (row.get("label") or row.get("username") or publisher_id)
+    await audit_admin(
+        admin,
+        category="publisher",
+        action="publisher.update",
+        message=f"ویرایش ناشر «{name}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(row.get("username") or ""),
+        details={
+            "changed": changed,
+            "enabled": row.get("enabled"),
+            "label": row.get("label"),
+        },
+    )
     return {"publisher": public_publisher(row)}
 
 
@@ -416,7 +451,7 @@ async def patch_publisher(
 async def put_publisher_inputs(
     publisher_id: str,
     body: SetInputsBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     existing = await db.fetch_one(
         f"SELECT {PUBLISHER_COLUMNS} FROM publishers WHERE id = %s",
@@ -462,6 +497,16 @@ async def put_publisher_inputs(
     row = await set_selected_inputs(publisher_id, selected, push=True)
     if not row:
         raise HTTPException(status_code=404, detail="پیدا نشد")
+    await audit_admin(
+        admin,
+        category="publisher",
+        action="publisher.inputs",
+        message=f"تغییر ورودی‌های ناشر «{row.get('username')}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(row.get("username") or ""),
+        details={"slots": [item.get("slot") for item in selected]},
+    )
     return {
         "publisher": public_publisher(row, include_detail=True),
     }
@@ -521,7 +566,7 @@ async def set_input_desired_mode(
     publisher_id: str,
     slot: int,
     body: DesiredModeBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     if slot < 0 or slot >= MAX_INPUTS:
         raise HTTPException(status_code=400, detail="اسلات نامعتبر است")
@@ -542,6 +587,17 @@ async def set_input_desired_mode(
     row = await set_slot_desired_mode(publisher_id, slot, mode, push=True)
     if not row:
         raise HTTPException(status_code=404, detail="ورودی انتخاب‌شده پیدا نشد")
+    action, verb = mode_action_label(mode)
+    await audit_admin(
+        admin,
+        category="stream",
+        action=action,
+        message=f"{verb} اسلات {slot} ناشر «{row.get('username')}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(row.get("username") or ""),
+        details={"slot": slot, "mode": mode},
+    )
     return {"publisher": public_publisher(row, include_detail=True)}
 
 
@@ -549,7 +605,7 @@ async def set_input_desired_mode(
 async def set_publisher_desired_mode(
     publisher_id: str,
     body: DesiredModeBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     mode = normalize_mode(body.mode)
     if mode is None:
@@ -568,6 +624,17 @@ async def set_publisher_desired_mode(
     row = await set_desired_mode(publisher_id, mode, push=True)
     if not row:
         raise HTTPException(status_code=404, detail="پیدا نشد")
+    action, verb = mode_action_label(mode)
+    await audit_admin(
+        admin,
+        category="stream",
+        action=action,
+        message=f"{verb} ناشر «{row.get('username')}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(row.get("username") or ""),
+        details={"mode": mode},
+    )
     return {"publisher": public_publisher(row, include_detail=True)}
 
 
@@ -575,7 +642,7 @@ async def set_publisher_desired_mode(
 async def set_publisher_video(
     publisher_id: str,
     body: SetVideoBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     if body.facing is not None and str(body.facing).strip().lower() not in {
         "back",
@@ -601,11 +668,26 @@ async def set_publisher_video(
     )
     if not row:
         raise HTTPException(status_code=404, detail="پیدا نشد")
+    enabled = bool(body.enabled)
+    await audit_admin(
+        admin,
+        category="stream",
+        action="stream.video_start" if enabled else "stream.video_stop",
+        message=(
+            f"شروع ویدیو ناشر «{row.get('username')}»"
+            if enabled
+            else f"توقف ویدیو ناشر «{row.get('username')}»"
+        ),
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(row.get("username") or ""),
+        details={"enabled": enabled, "facing": row.get("video_facing")},
+    )
     return {"publisher": public_publisher(row, include_detail=True)}
 
 
 @router.post("/api/publishers/{publisher_id}/rotate-secret")
-async def rotate_secret(publisher_id: str, _admin: dict = Depends(require_admin)):
+async def rotate_secret(publisher_id: str, admin: dict = Depends(require_admin)):
     secret = generate_secret(32)
     secret_hash = hash_password(secret)
     existing = await db.fetch_one(
@@ -645,6 +727,15 @@ async def rotate_secret(publisher_id: str, _admin: dict = Depends(require_admin)
     await hub.push_desired(publisher_id, "idle")
     await hub.push_desired_inputs(publisher_id, preserved)
     await hub.push_desired_video(publisher_id, False, normalize_video_facing(row.get("video_facing")))
+    await audit_admin(
+        admin,
+        category="publisher",
+        action="publisher.rotate_secret",
+        message=f"تعویض رمز ناشر «{row.get('username')}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(row.get("username") or ""),
+    )
     return {"publisher": public_publisher(row, secret, include_detail=True)}
 
 
@@ -652,7 +743,7 @@ async def rotate_secret(publisher_id: str, _admin: dict = Depends(require_admin)
 async def put_recording_schedule(
     publisher_id: str,
     body: RecordingScheduleBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     existing = await db.fetch_one(
         f"SELECT {PUBLISHER_COLUMNS} FROM publishers WHERE id = %s",
@@ -678,6 +769,16 @@ async def put_recording_schedule(
     if not row:
         raise HTTPException(status_code=404, detail="پیدا نشد")
     await hub.push_schedules(publisher_id, schedule, upload)
+    await audit_admin(
+        admin,
+        category="publisher",
+        action="publisher.recording_schedule",
+        message=f"به‌روزرسانی زمان‌بندی ضبط ناشر «{row.get('username')}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(row.get("username") or ""),
+        details={"enabled": schedule.get("enabled") if isinstance(schedule, dict) else None},
+    )
     return {"publisher": public_publisher(row, include_detail=True)}
 
 
@@ -685,7 +786,7 @@ async def put_recording_schedule(
 async def put_upload_schedule(
     publisher_id: str,
     body: UploadScheduleBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     existing = await db.fetch_one(
         f"SELECT {PUBLISHER_COLUMNS} FROM publishers WHERE id = %s",
@@ -711,6 +812,16 @@ async def put_upload_schedule(
     if not row:
         raise HTTPException(status_code=404, detail="پیدا نشد")
     await hub.push_schedules(publisher_id, recording, schedule)
+    await audit_admin(
+        admin,
+        category="publisher",
+        action="publisher.upload_schedule",
+        message=f"به‌روزرسانی زمان‌بندی آپلود ناشر «{row.get('username')}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(row.get("username") or ""),
+        details={"enabled": schedule.get("enabled") if isinstance(schedule, dict) else None},
+    )
     return {"publisher": public_publisher(row, include_detail=True)}
 
 
@@ -850,10 +961,10 @@ async def list_publisher_files(
 
 @router.post("/api/publishers/{publisher_id}/files/sync")
 async def sync_publisher_files(
-    publisher_id: str, _admin: dict = Depends(require_admin)
+    publisher_id: str, admin: dict = Depends(require_admin)
 ):
     existing = await db.fetch_one(
-        "SELECT id FROM publishers WHERE id = %s",
+        "SELECT id, username FROM publishers WHERE id = %s",
         (publisher_id,),
     )
     if not existing:
@@ -864,6 +975,15 @@ async def sync_publisher_files(
     if not ok:
         raise HTTPException(status_code=409, detail="ارسال دستور همگام‌سازی ممکن نشد")
     await hub.push_request_phone_files(publisher_id)
+    await audit_admin(
+        admin,
+        category="file",
+        action="file.sync",
+        message=f"همگام‌سازی فایل‌های ناشر «{existing.get('username')}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(existing.get("username") or ""),
+    )
     return {"ok": True, "accepted": True}
 
 
@@ -871,10 +991,10 @@ async def sync_publisher_files(
 async def fetch_publisher_files(
     publisher_id: str,
     body: FetchPhoneFilesBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     existing = await db.fetch_one(
-        "SELECT id FROM publishers WHERE id = %s",
+        "SELECT id, username FROM publishers WHERE id = %s",
         (publisher_id,),
     )
     if not existing:
@@ -916,6 +1036,16 @@ async def fetch_publisher_files(
     ok = await hub.push_upload_files(publisher_id, unique)
     if not ok:
         raise HTTPException(status_code=409, detail="ارسال دستور دریافت فایل ممکن نشد")
+    await audit_admin(
+        admin,
+        category="file",
+        action="file.fetch",
+        message=f"درخواست دریافت {len(unique)} فایل از گوشی «{existing.get('username')}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(existing.get("username") or ""),
+        details={"count": len(unique)},
+    )
     return {"ok": True, "accepted": True, "filenames": unique}
 
 
@@ -958,11 +1088,11 @@ async def download_publisher_file(
     publisher_id: str,
     file_id: str,
     play: bool = Query(default=False),
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     row = await db.fetch_one(
         """
-        SELECT f.id, f.filename, f.rel_path, f.encrypted, p.recording_private_key
+        SELECT f.id, f.filename, f.rel_path, f.encrypted, p.recording_private_key, p.username
         FROM recording_files f
         JOIN publishers p ON p.id = f.publisher_id
         WHERE f.id = %s AND f.publisher_id = %s
@@ -977,6 +1107,21 @@ async def download_publisher_file(
         raise HTTPException(status_code=400, detail=str(err)) from err
     if not path.is_file():
         raise HTTPException(status_code=404, detail="فایل روی دیسک نیست")
+
+    await audit_admin(
+        admin,
+        category="file",
+        action="file.play" if play else "file.download",
+        message=(
+            f"پخش فایل «{row['filename']}»"
+            if play
+            else f"دانلود فایل «{row['filename']}»"
+        ),
+        resource_type="file",
+        resource_id=str(row["id"]),
+        resource_name=str(row["filename"]),
+        details={"publisherId": publisher_id, "publisher": row.get("username"), "play": play},
+    )
 
     disposition = "inline" if play else "attachment"
     download_name = row["filename"]
@@ -1017,11 +1162,11 @@ async def download_publisher_file(
 async def delete_publisher_file(
     publisher_id: str,
     file_id: str,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     row = await db.fetch_one(
         """
-        SELECT id, rel_path
+        SELECT id, rel_path, filename
         FROM recording_files
         WHERE id = %s AND publisher_id = %s
         """,
@@ -1034,6 +1179,16 @@ async def delete_publisher_file(
         (file_id,),
     )
     delete_file(row["rel_path"])
+    await audit_admin(
+        admin,
+        category="file",
+        action="file.delete",
+        message=f"حذف فایل «{row.get('filename')}»",
+        resource_type="file",
+        resource_id=str(row["id"]),
+        resource_name=str(row.get("filename") or ""),
+        details={"publisherId": publisher_id},
+    )
     return {"ok": True, "deleted": 1}
 
 
@@ -1041,7 +1196,7 @@ async def delete_publisher_file(
 async def delete_publisher_files_bulk(
     publisher_id: str,
     body: DeleteFilesBody,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ):
     """Delete many server recordings in one round-trip (DB + disk)."""
     existing = await db.fetch_one(
@@ -1089,16 +1244,39 @@ async def delete_publisher_files_bulk(
     )
     # Unlink on disk after DB commit — keep API response fast.
     delete_files(rel_paths)
+    await audit_admin(
+        admin,
+        category="file",
+        action="file.delete_bulk",
+        message=f"حذف گروهی {len(deleted_ids)} فایل",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        details={"deleted": len(deleted_ids)},
+    )
     return {"ok": True, "deleted": len(deleted_ids)}
 
 
 @router.delete("/api/publishers/{publisher_id}")
-async def delete_publisher(publisher_id: str, _admin: dict = Depends(require_admin)):
+async def delete_publisher(publisher_id: str, admin: dict = Depends(require_admin)):
+    existing = await db.fetch_one(
+        "SELECT id, username, label FROM publishers WHERE id = %s",
+        (publisher_id,),
+    )
     count = await db.execute("DELETE FROM publishers WHERE id = %s", (publisher_id,))
     if count == 0:
         raise HTTPException(status_code=404, detail="پیدا نشد")
     device_state.clear(publisher_id)
     remove_publisher_files(publisher_id)
+    name = (existing or {}).get("username") or publisher_id
+    await audit_admin(
+        admin,
+        category="publisher",
+        action="publisher.delete",
+        message=f"حذف ناشر «{name}»",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        resource_name=str(name),
+    )
     return {"ok": True}
 
 
@@ -1146,6 +1324,15 @@ async def listen_token(
         publisher_id=str(pub["id"]),
         stream_path=stream_path,
         admin_id=str(admin.get("sub")),
+    )
+    await audit_admin(
+        admin,
+        category="stream",
+        action="stream.listen_token",
+        message=f"صدور مجوز گوش دادن برای ناشر {publisher_id}",
+        resource_type="publisher",
+        resource_id=publisher_id,
+        details={"kind": kind, "slot": slot, "streamPath": stream_path},
     )
     return {
         "token": token,
