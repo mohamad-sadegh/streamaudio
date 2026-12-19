@@ -18,10 +18,12 @@ export async function startWhep({
     pc.addTransceiver("audio", { direction: "recvonly" });
   }
   if (recvVideo) {
-    pc.addTransceiver("video", { direction: "recvonly" });
+    const transceiver = pc.addTransceiver("video", { direction: "recvonly" });
+    preferHardwareVideoCodecs(transceiver);
   }
 
   pc.ontrack = (ev) => {
+    if (recvVideo) applyLowLatencyPlayback(pc);
     if (onTrack) onTrack(ev.streams[0] || new MediaStream([ev.track]), ev.track);
   };
 
@@ -52,6 +54,7 @@ export async function startWhep({
   const answer = await res.text();
   const location = res.headers.get("Location");
   await pc.setRemoteDescription({ type: "answer", sdp: answer });
+  if (recvVideo) applyLowLatencyPlayback(pc);
 
   return {
     pc,
@@ -72,6 +75,36 @@ export async function startWhep({
       pc.close();
     },
   };
+}
+
+function preferHardwareVideoCodecs(transceiver) {
+  if (!transceiver?.setCodecPreferences || typeof RTCRtpReceiver === "undefined") return;
+  const caps = RTCRtpReceiver.getCapabilities?.("video");
+  if (!caps?.codecs?.length) return;
+  const score = (codec) => {
+    const mime = String(codec.mimeType || "").toLowerCase();
+    if (mime === "video/h264") return 0;
+    if (mime === "video/vp8") return 1;
+    if (mime === "video/vp9") return 2;
+    return 3;
+  };
+  try {
+    transceiver.setCodecPreferences([...caps.codecs].sort((a, b) => score(a) - score(b)));
+  } catch {
+    /* Browser kept its default codec order. */
+  }
+}
+
+function applyLowLatencyPlayback(pc) {
+  for (const receiver of pc.getReceivers()) {
+    if (receiver.track && receiver.track.kind !== "video") continue;
+    try {
+      if ("playoutDelayHint" in receiver) receiver.playoutDelayHint = 0;
+      if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = 0;
+    } catch {
+      /* Older browsers ignore live playback hints. */
+    }
+  }
 }
 
 function waitForIceGathering(pc) {

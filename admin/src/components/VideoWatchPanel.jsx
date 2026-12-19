@@ -113,6 +113,9 @@ export default function VideoWatchPanel({
             const el = videoElRef.current;
             if (el) {
               el.srcObject = mediaStream;
+              el.playsInline = true;
+              el.muted = true;
+              if ("playsInline" in el) el.setAttribute("playsinline", "true");
               el.play().catch(() => {});
             }
           },
